@@ -1,0 +1,48 @@
+{
+  "C_Cpp.intelliSenseEngine": "default",
+  "files.associations": {
+    "touch_cst328.h": "c",
+    "esp_lcd_ili9341.h": "c",
+    "esp_lcd_panel_commands.h": "c",
+    "esp_lcd_st7789.h": "c",
+    "esp_lcd_touch_stmpe610.h": "c",
+    "esp_lcd_panel_io.h": "c",
+    "touch_cst328_reg.h": "c",
+    "esp_lcd_touch.h": "c",
+    "thread": "c",
+    "*.tcc": "c",
+    "i2c.h": "c",
+    "esp_check.h": "c",
+    "lvgl.h": "c",
+    "lv_obj.h": "c",
+    "lv_group.h": "c",
+    "lv_hal.h": "c",
+    "lv_obj_style.h": "c",
+    "lv_style.h": "c",
+    "clk_tree_defs.h": "c",
+    "numbers": "c",
+    "ratio": "c",
+    "vernon_st7789t.h": "c",
+    "ws_lcd.h": "c",
+    "sdmmc_cmd.h": "c"
+  },
+  "idf.adapterTargetName": "esp32c6",
+  "idf.openOcdConfigs": [
+    "board/esp32c6-builtin.cfg"
+  ],
+  "idf.portWin": "COM55",
+  "idf.flashType": "UART",
+  "idf.customExtraVars": {
+    "OPENOCD_SCRIPTS": "e:\\Espressif\\tools\\tools\\openocd-esp32\\v0.12.0-esp32-20240318/openocd-esp32/share/openocd/scripts",
+    "IDF_CCACHE_ENABLE": "1",
+    "ESP_ROM_ELF_DIR": "e:\\Espressif\\tools\\tools\\esp-rom-elfs\\20240305/",
+    "IDF_TARGET": "esp32c6"
+  },
+  "clangd.path": "/root/esp/ESP_IDF_v5.4.2/mytools/tools/esp-clang/esp-18.1.2_20240912/esp-clang/bin/clangd",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=/root/esp/ESP_IDF_v5.4.2/mytools/tools/riscv32-esp-elf/esp-14.2.0_20241119/riscv32-esp-elf/bin/riscv32-esp-elf-gcc",
+    "--compile-commands-dir=/root/project/ESP32-C6-LCD-1.47-Demo/ESP-IDF/ESP32-C6-LCD-1.47-Test/build"
+  ],
+  "idf.port": "/dev/ttyACM0"
+}
