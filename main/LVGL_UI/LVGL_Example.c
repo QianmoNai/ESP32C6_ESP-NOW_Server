@@ -1,16 +1,23 @@
 #include "LVGL_Example.h"
 #include "UDP.h"
+#include "ESPNOW.h"
 
-// WiFi状态显示UI相关变量
-lv_obj_t *wifi_status_label;
-lv_obj_t *wifi_ssid_label;
-lv_obj_t *wifi_ip_label;
+// ESP-NOW状态显示UI相关变量
+lv_obj_t *wifi_status_label;  // 保留变量名以避免修改太多代码
+lv_obj_t *wifi_ssid_label;    // 将显示MAC地址
+lv_obj_t *wifi_ip_label;      // 将显示信道
 
 // UDP状态显示UI相关变量
 lv_obj_t *slave1_label;
 lv_obj_t *slave2_label;
 lv_obj_t *slave3_label;
 lv_obj_t *slave4_label;
+
+// 性能统计显示UI相关变量
+lv_obj_t *stats_sent_label;
+lv_obj_t *stats_recv_label;
+lv_obj_t *stats_success_label;
+lv_obj_t *stats_rssi_label;
 
 // UDP统计变量
 static char slave1_data[64] = "--";
@@ -37,7 +44,7 @@ static void update_wifi_status_timer_cb(lv_timer_t * t);
 static void update_udp_status_timer_cb(lv_timer_t * t);
 
 void Lvgl_Example1(void){
-  // 创建WiFi和UDP状态显示界面
+  // 创建ESP-NOW和设备状态显示界面
   wifi_status_ui_create(lv_scr_act());
   udp_status_ui_create(lv_scr_act());
 }
@@ -45,9 +52,9 @@ void Lvgl_Example1(void){
 // 简单的WiFi状态显示UI实现 - 添加颜色美化
 void wifi_status_ui_create(lv_obj_t *parent)
 {
-    // 创建WiFi区域标题
+    // 创建ESP-NOW区域标题
     lv_obj_t *wifi_title = lv_label_create(parent);
-    lv_label_set_text(wifi_title, "WiFi Status");
+    lv_label_set_text(wifi_title, "ESP-NOW Status");
     lv_obj_set_style_text_font(wifi_title, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(wifi_title, lv_color_hex(0x2E7D32), 0);  // 深绿色
     lv_obj_align(wifi_title, LV_ALIGN_TOP_MID, 0, 10);
@@ -111,52 +118,39 @@ void udp_status_ui_create(lv_obj_t *parent)
 
 static void update_wifi_status_timer_cb(lv_timer_t * t)
 {
-    wifi_connection_status_t status = get_wifi_status();
-    char status_text[50];
-    char ssid_text[50];
-    char ip_text[50];
+    // 更新ESP-NOW状态显示（替代WiFi状态）
+    espnow_status_t status = espnow_get_status();
     
-    // 更新状态
     switch (status) {
-        case WIFI_STATUS_CONNECTED:
-            strcpy(status_text, "Status: Connected");
+        case ESPNOW_STATUS_INITIALIZED:
+            lv_label_set_text(wifi_status_label, "ESP-NOW Ready");
+            lv_obj_set_style_text_color(wifi_status_label, lv_color_hex(0x00FF00), LV_PART_MAIN);
+            
+            // 显示设备MAC地址
+            uint8_t mac[6];
+            get_device_mac(mac);
+            lv_label_set_text_fmt(wifi_ssid_label, "MAC: %02X:%02X:%02X:%02X:%02X:%02X", 
+                                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            
+            // 显示当前信道
+            lv_label_set_text_fmt(wifi_ip_label, "Channel: %d", get_current_wifi_channel());
             break;
-        case WIFI_STATUS_CONNECTING:
-            strcpy(status_text, "Status: Connecting...");
+            
+        case ESPNOW_STATUS_INITIALIZING:
+            lv_label_set_text(wifi_status_label, "Initializing");
+            lv_obj_set_style_text_color(wifi_status_label, lv_color_hex(0xFFFF00), LV_PART_MAIN);
+            lv_label_set_text(wifi_ssid_label, "MAC: --");
+            lv_label_set_text(wifi_ip_label, "Channel: --");
             break;
-        case WIFI_STATUS_DISCONNECTED:
-            strcpy(status_text, "Status: Disconnected");
-            break;
-        case WIFI_STATUS_FAILED:
-            strcpy(status_text, "Status: Connection Failed");
-            break;
-        default:
-            strcpy(status_text, "Status: Unknown");
+            
+        case ESPNOW_STATUS_UNINITIALIZED:
+        case ESPNOW_STATUS_ERROR:
+            lv_label_set_text(wifi_status_label, "Error");
+            lv_obj_set_style_text_color(wifi_status_label, lv_color_hex(0xFF0000), LV_PART_MAIN);
+            lv_label_set_text(wifi_ssid_label, "MAC: --");
+            lv_label_set_text(wifi_ip_label, "Channel: --");
             break;
     }
-    
-    // 更新SSID
-    char current_ssid[33];
-    get_connected_ssid(current_ssid, sizeof(current_ssid));
-    if (strlen(current_ssid) > 0) {
-        snprintf(ssid_text, sizeof(ssid_text), "SSID: %s", current_ssid);
-    } else {
-        strcpy(ssid_text, "SSID: --");
-    }
-    
-    // 更新IP地址
-    esp_netif_ip_info_t ip_info;
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-        snprintf(ip_text, sizeof(ip_text), "IP: " IPSTR, IP2STR(&ip_info.ip));
-    } else {
-        strcpy(ip_text, "IP: --.--.--.--");
-    }
-    
-    // 更新显示
-    lv_label_set_text(wifi_status_label, status_text);
-    lv_label_set_text(wifi_ssid_label, ssid_text);
-    lv_label_set_text(wifi_ip_label, ip_text);
 }
 
 // 更新UDP状态定时器回调
@@ -254,44 +248,173 @@ static void update_udp_status_timer_cb(lv_timer_t * t)
     lv_label_set_text(slave4_label, slave4_text);
 }
 
-// 更新UDP接收数据显示
-void update_udp_status_display(const char *source_ip, uint16_t source_port, const char *data, size_t data_len)
+// 从机MAC地址配置（全局变量，方便修改）
+static uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 从机1 MAC
+static uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 从机2 MAC
+static uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE2};  // 从机3 MAC
+static uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE3};  // 从机4 MAC
+
+// 配置从机MAC地址的函数
+void configure_slave_mac(int slave_id, const uint8_t *mac_addr)
 {
+    if (mac_addr == NULL) return;
+    
+    switch (slave_id) {
+        case 1:
+            memcpy(slave1_mac, mac_addr, 6);
+            printf("[CONFIG] 从机1 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+            break;
+        case 2:
+            memcpy(slave2_mac, mac_addr, 6);
+            printf("[CONFIG] 从机2 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+            break;
+        case 3:
+            memcpy(slave3_mac, mac_addr, 6);
+            printf("[CONFIG] 从机3 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+            break;
+        case 4:
+            memcpy(slave4_mac, mac_addr, 6);
+            printf("[CONFIG] 从机4 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+            break;
+        default:
+            printf("[CONFIG] 错误：无效的从机ID %d\n", slave_id);
+            break;
+    }
+}
+
+// 更新UDP接收数据显示
+void update_udp_status_display(const char *source_mac, const char *data, size_t data_len)
+{
+    // 定义从机MAC地址（示例地址，需要根据实际情况修改）
+    const uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 示例MAC1
+    const uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 示例MAC2
+    const uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE2};  // 示例MAC3
+    const uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE3};  // 示例MAC4
+    
+    // 将字符串MAC转换为字节数组进行比较
+    uint8_t received_mac[6];
+    if (source_mac && strlen(source_mac) >= 17) {
+        // 解析MAC地址字符串格式 "XX:XX:XX:XX:XX:XX"
+        sscanf(source_mac, "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx", 
+               &received_mac[0], &received_mac[1], &received_mac[2],
+               &received_mac[3], &received_mac[4], &received_mac[5]);
+    } else {
+        return;  // 无效的MAC地址
+    }
+    
+    // 检查数据是否为有效的文本格式（包含可打印字符）
+    bool is_text_data = false;
+    if (data && data_len > 0) {
+        // 检查是否包含"MSG#"字符串，表明这是文本数据
+        for (size_t i = 0; i < data_len - 3; i++) {
+            if (strncmp(&data[i], "MSG#", 4) == 0) {
+                is_text_data = true;
+                break;
+            }
+        }
+    }
+    
+    // 提取数据中的数字部分（从"MSG#123@1234567890ms"中提取"123"）
+    char extracted_num[16] = {0};
+    if (is_text_data) {
+        // 查找"MSG#"后的数字
+        const char *msg_start = strstr(data, "MSG#");
+        if (msg_start) {
+            msg_start += 4; // 跳过"MSG#"
+            // 查找"@"符号
+            const char *at_pos = strstr(msg_start, "@");
+            if (at_pos) {
+                // 提取"#"和"@"之间的数字
+                size_t num_len = at_pos - msg_start;
+                if (num_len > 0 && num_len < sizeof(extracted_num)) {
+                    strncpy(extracted_num, msg_start, num_len);
+                    extracted_num[num_len] = '\0';
+                }
+            }
+        }
+    }
+    
     // 判断是从机1还是从机2
-    if (strcmp(source_ip, "192.168.185.239") == 0) {
+    if (memcmp(received_mac, slave1_mac, 6) == 0) {
         // 从机1数据
-        size_t copy_len = (data_len < sizeof(slave1_data) - 1) ? data_len : sizeof(slave1_data) - 1;
-        memcpy(slave1_data, data, copy_len);
-        slave1_data[copy_len] = '\0';
+        if (is_text_data && strlen(extracted_num) > 0) {
+            // 文本数据 - 只显示提取的数字
+            snprintf(slave1_data, sizeof(slave1_data), "%s", extracted_num);
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机1 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        } else {
+            // 二进制数据或无效格式 - 显示二进制标记
+            snprintf(slave1_data, sizeof(slave1_data), "BIN");
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机1 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+        }
         
         // 记录接收时间
         slave1_last_recv_time = xTaskGetTickCount();
-    } else if (strcmp(source_ip, "192.168.185.215") == 0) {
+        
+    } else if (memcmp(received_mac, slave2_mac, 6) == 0) {
         // 从机2数据
-        size_t copy_len = (data_len < sizeof(slave2_data) - 1) ? data_len : sizeof(slave2_data) - 1;
-        memcpy(slave2_data, data, copy_len);
-        slave2_data[copy_len] = '\0';
+        if (is_text_data && strlen(extracted_num) > 0) {
+            // 文本数据 - 只显示提取的数字
+            snprintf(slave2_data, sizeof(slave2_data), "%s", extracted_num);
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机2 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        } else {
+            // 二进制数据或无效格式 - 显示二进制标记
+            snprintf(slave2_data, sizeof(slave2_data), "BIN");
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机2 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+        }
         
         // 记录接收时间
         slave2_last_recv_time = xTaskGetTickCount();
-    } else if (strcmp(source_ip, "192.168.185.26") == 0) {
+        
+    } else if (memcmp(received_mac, slave3_mac, 6) == 0) {
         // 从机3数据
-        size_t copy_len = (data_len < sizeof(slave3_data) - 1) ? data_len : sizeof(slave3_data) - 1;
-        memcpy(slave3_data, data, copy_len);
-        slave3_data[copy_len] = '\0';
+        if (is_text_data && strlen(extracted_num) > 0) {
+            // 文本数据 - 只显示提取的数字
+            snprintf(slave3_data, sizeof(slave3_data), "%s", extracted_num);
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机3 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        } else {
+            // 二进制数据或无效格式 - 显示二进制标记
+            snprintf(slave3_data, sizeof(slave3_data), "BIN");
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机3 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+        }
         
         // 记录接收时间
         slave3_last_recv_time = xTaskGetTickCount();
-    } else if (strcmp(source_ip, "192.168.185.122") == 0) {
+        
+    } else if (memcmp(received_mac, slave4_mac, 6) == 0) {
         // 从机4数据
-        size_t copy_len = (data_len < sizeof(slave4_data) - 1) ? data_len : sizeof(slave4_data) - 1;
-        memcpy(slave4_data, data, copy_len);
-        slave4_data[copy_len] = '\0';
+        if (is_text_data && strlen(extracted_num) > 0) {
+            // 文本数据 - 只显示提取的数字
+            snprintf(slave4_data, sizeof(slave4_data), "%s", extracted_num);
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机4 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        } else {
+            // 二进制数据或无效格式 - 显示二进制标记
+            snprintf(slave4_data, sizeof(slave4_data), "BIN");
+            // 打印调试信息
+            printf("[UI-UPDATE] 从机4 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+        }
         
         // 记录接收时间
         slave4_last_recv_time = xTaskGetTickCount();
+        
+    } else {
+        // 未知MAC地址，打印调试信息但不更新UI
+        if (is_text_data) {
+            printf("[UI-UPDATE] 未知设备 (%s) 文本数据: %.30s\n", source_mac, data);
+        } else {
+            printf("[UI-UPDATE] 未知设备 (%s) 二进制数据 (%zu 字节)\n", source_mac, data_len);
+        }
     }
-    // 其他IP地址的数据不显示在从机区域
 }
 
 // 更新UDP发送时间

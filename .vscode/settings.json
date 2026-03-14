@@ -44,5 +44,6 @@
     "--query-driver=/root/esp/ESP_IDF_v5.4.2/mytools/tools/riscv32-esp-elf/esp-14.2.0_20241119/riscv32-esp-elf/bin/riscv32-esp-elf-gcc",
     "--compile-commands-dir=/root/project/ESP32-C6-LCD-1.47-Demo/ESP-IDF/ESP32-C6-LCD-1.47-Test/build"
   ],
-  "idf.port": "/dev/ttyACM0"
+  "idf.port": "/dev/ttyACM0",
+  "idf.currentSetup": "/root/esp/ESP_IDF_v5.4.2/v5.4.2/esp-idf"
 }

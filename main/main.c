@@ -9,38 +9,43 @@
 #include "Wireless.h"
 #include "LVGL_Example.h"
 #include "UDP.h"
+#include "ESPNOW.h"
 
-// UDP发送任务 - 专门负责发送数据
-static void udp_send_task(void *pvParameters)
+// ESP-NOW发送任务 - 专门负责发送数据
+static void espnow_send_task(void *pvParameters)
 {
-    printf("UDP send task started\n");
+    printf("ESP-NOW send task started\n");
     
-    // 等待WiFi连接
-    while (get_wifi_status() != WIFI_STATUS_CONNECTED) {
+    // 等待ESP-NOW初始化完成
+    while (espnow_get_status() != ESPNOW_STATUS_INITIALIZED) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     
-    printf("WiFi connected, starting UDP send test\n");
+    printf("ESP-NOW initialized, starting communication test with all devices\n");
     
-    // 等待UDP初始化完成
-    while (udp_get_status() != UDP_STATUS_CONNECTED) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-    
-    printf("UDP initialized, starting communication test with all devices\n");
+    // 获取设备MAC地址并打印
+    uint8_t device_mac[6];
+    get_device_mac(device_mac);
+    char mac_str[18];
+    mac_to_str(device_mac, mac_str, sizeof(mac_str));
+    printf("Device MAC: %s\n", mac_str);
     
     // 定期发送测试数据
     uint32_t counter = 0;
     char test_msg[128];
     uint32_t send_success_count = 0;
     uint32_t send_fail_count = 0;
+    uint32_t last_stats_time = xTaskGetTickCount();
     
     // 设置任务优先级高于接收任务，确保发送及时
     vTaskPrioritySet(NULL, 4);
     
+    printf("[SEND-TASK] ESP-NOW发送任务已启动，优先级: %d\n", uxTaskPriorityGet(NULL));
+    
     while (1) {
-        // 发送测试数据到所有设备
-        snprintf(test_msg, sizeof(test_msg), "%lu", counter);
+        // 创建更详细的测试消息
+        uint32_t timestamp = esp_timer_get_time() / 1000;
+        snprintf(test_msg, sizeof(test_msg), "MSG#%lu@%lums", counter, timestamp);
         
         // 添加发送重试机制
         esp_err_t result = ESP_FAIL;
@@ -48,17 +53,18 @@ static void udp_send_task(void *pvParameters)
         const int max_retries = 3;
         
         while (result != ESP_OK && retry_count < max_retries) {
-            result = udp_broadcast_data((uint8_t *)test_msg, strlen(test_msg));
+            result = espnow_broadcast_data((uint8_t *)test_msg, strlen(test_msg));
             
             if (result == ESP_OK) {
                 send_success_count++;
-                printf("Sent broadcast message #%lu to all devices (retry %d)\n", counter, retry_count);
+                printf("[SEND-TASK] 成功发送广播消息 #%lu (重试: %d)\n", counter, retry_count);
                 // 更新发送时间，用于状态判断
                 update_udp_send_time();
                 break;
             } else {
                 retry_count++;
-                printf("Send attempt %d failed for message #%lu: %s\n", retry_count, counter, esp_err_to_name(result));
+                printf("[SEND-TASK] 发送消息 #%lu 失败 (尝试: %d/%d): %s\n", 
+                       counter, retry_count, max_retries, esp_err_to_name(result));
                 
                 if (retry_count < max_retries) {
                     // 重试前短暂延时
@@ -69,55 +75,52 @@ static void udp_send_task(void *pvParameters)
         
         if (result != ESP_OK) {
             send_fail_count++;
-            printf("Failed to send broadcast message #%lu after %d retries\n", counter, max_retries);
+            printf("[SEND-TASK] 消息 #%lu 发送失败，已重试 %d 次\n", counter, max_retries);
         }
         
         // 每10次发送输出一次统计信息
         if (counter % 10 == 0 && counter > 0) {
-            float success_rate = (float)send_success_count / (send_success_count + send_fail_count) * 100;
-            printf("Send statistics: Success=%lu, Fail=%lu, Success Rate=%.1f%%\n", 
+            float success_rate = (send_success_count + send_fail_count) > 0 ? 
+                               (float)send_success_count / (send_success_count + send_fail_count) * 100 : 0;
+            printf("[SEND-STATS] 发送统计 - 成功: %lu, 失败: %lu, 成功率: %.1f%%\n", 
                    send_success_count, send_fail_count, success_rate);
+        }
+        
+        // 每30秒输出一次详细性能统计
+        uint32_t current_time = xTaskGetTickCount();
+        if ((current_time - last_stats_time) >= (30 * configTICK_RATE_HZ)) {
+            printf("[SEND-STATS] 输出详细性能统计...\n");
+            espnow_print_stats();
+            last_stats_time = current_time;
         }
         
         counter++;
         
-        // 每3秒发送一次测试消息（降低频率）
+        // 每100ms发送一次测试消息
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
 
-// UDP接收任务 - 专门负责接收数据
-static void udp_receive_task(void *pvParameters)
+// ESP-NOW接收任务 - 专门负责接收数据
+static void espnow_receive_task(void *pvParameters)
 {
-    printf("UDP receive task started\n");
+    printf("ESP-NOW receive task started\n");
     
-    // 等待WiFi连接
-    while (get_wifi_status() != WIFI_STATUS_CONNECTED) {
+    // 等待ESP-NOW初始化完成
+    while (espnow_get_status() != ESPNOW_STATUS_INITIALIZED) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     
-    // 等待UDP初始化完成
-    while (udp_get_status() != UDP_STATUS_CONNECTED) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
+    printf("ESP-NOW initialized, starting data reception\n");
     
-    printf("UDP initialized, starting data reception\n");
+    // 添加ESP-NOW诊断
+    uint8_t device_mac[6];
+    get_device_mac(device_mac);
+    char mac_str[18];
+    mac_to_str(device_mac, mac_str, sizeof(mac_str));
+    printf("ESP-NOW diagnosis: Device MAC: %s, Channel: %d\n", mac_str, get_current_wifi_channel());
     
-    // 添加网络诊断
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (netif) {
-        esp_netif_ip_info_t ip_info;
-        if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-            printf("Network diagnosis: IP=" IPSTR ", Netmask=" IPSTR ", Gateway=" IPSTR "\n",
-                   IP2STR(&ip_info.ip), IP2STR(&ip_info.netmask), IP2STR(&ip_info.gw));
-        } else {
-            printf("Network diagnosis: Failed to get IP info\n");
-        }
-    } else {
-        printf("Network diagnosis: Failed to get network interface\n");
-    }
-    
-    udp_packet_t received_packet;
+    espnow_packet_t received_packet;
     uint32_t receive_count = 0;
     uint32_t last_diag_time = xTaskGetTickCount();
     
@@ -125,15 +128,15 @@ static void udp_receive_task(void *pvParameters)
     vTaskPrioritySet(NULL, 3);
     
     while (1) {
-        // 检查接收队列中的数据 - 接收来自任何IP的数据
+        // 检查接收队列中的数据 - 接收来自任何MAC地址的数据
         // 使用更长的等待时间，减少CPU占用
-        while (xQueueReceive(udp_receive_queue, &received_packet, pdMS_TO_TICKS(200)) == pdTRUE) {
-            char src_ip[16];
-            addr_to_ip_str(received_packet.src_ip, src_ip, sizeof(src_ip));
+        while (xQueueReceive(espnow_receive_queue, &received_packet, pdMS_TO_TICKS(200)) == pdTRUE) {
+            char src_mac[18];
+            mac_to_str(received_packet.src_mac, src_mac, sizeof(src_mac));
             
             receive_count++;
-            printf("Received %d bytes from %s:%d (total: %lu): ", 
-                   (int)received_packet.data_len, src_ip, received_packet.src_port, receive_count);
+            printf("Received %d bytes from %s (RSSI: %d, total: %lu): ", 
+                   (int)received_packet.data_len, src_mac, received_packet.rssi, receive_count);
                    
             // 打印接收到的数据内容
             for (int i = 0; i < received_packet.data_len && i < 100; i++) {
@@ -142,7 +145,7 @@ static void udp_receive_task(void *pvParameters)
             printf("\n");
             
             // 更新UI显示
-            update_udp_status_display(src_ip, received_packet.src_port, 
+            update_udp_status_display(src_mac, 
                                     (const char*)received_packet.data, received_packet.data_len);
         }
         
@@ -153,15 +156,10 @@ static void udp_receive_task(void *pvParameters)
             receive_count = 0;
             last_diag_time = current_time;
             
-            // 重新检查网络状态
-            if (netif) {
-                esp_netif_ip_info_t ip_info;
-                if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-                    printf("Network status: OK, IP=" IPSTR "\n", IP2STR(&ip_info.ip));
-                } else {
-                    printf("Network status: Error getting IP info\n");
-                }
-            }
+            // 重新检查ESP-NOW状态
+            printf("ESP-NOW status: %s, Channel: %d\n", 
+                   espnow_get_status() == ESPNOW_STATUS_INITIALIZED ? "OK" : "ERROR",
+                   get_current_wifi_channel());
         }
         
         // 短暂延时，让出CPU时间给其他任务
@@ -187,11 +185,23 @@ void app_main(void)
     // lv_demo_stress();
     // lv_demo_music();
     
-    // 创建UDP发送任务 - 更高优先级，更大栈空间
-    xTaskCreate(udp_send_task, "udp_send", 4096, NULL, 4, NULL);
+    // 配置从机MAC地址示例（请根据实际情况修改）
+    // 这里使用示例MAC地址，实际使用时请替换为真实的从机MAC地址
+    uint8_t example_slave1[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};
+    uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};
+    uint8_t example_slave3[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE2};
+    uint8_t example_slave4[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE3};
     
-    // 创建UDP接收任务 - 较低优先级，独立处理
-    xTaskCreate(udp_receive_task, "udp_receive", 4096, NULL, 3, NULL);
+    configure_slave_mac(1, example_slave1);
+    configure_slave_mac(2, example_slave2);
+    configure_slave_mac(3, example_slave3);
+    configure_slave_mac(4, example_slave4);
+    
+    // 创建ESP-NOW发送任务 - 更高优先级，更大栈空间
+    xTaskCreate(espnow_send_task, "espnow_send", 4096, NULL, 4, NULL);
+    
+    // 创建ESP-NOW接收任务 - 较低优先级，独立处理
+    xTaskCreate(espnow_receive_task, "espnow_receive", 4096, NULL, 3, NULL);
 
     while (1) {
         // raise the task priority of LVGL and/or reduce the handler period can improve the performance

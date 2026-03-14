@@ -7,6 +7,7 @@ idf_component_register(
                               "RGB/RGB.c"
                               "Wireless/Wireless.c"
                               "Wireless/UDP.c"
+                              "Wireless/ESPNOW.c"
 
                          INCLUDE_DIRS 
                               "./LCD_Driver/Vernon_ST7789T" 
