@@ -23,7 +23,6 @@
 - **中间件层** (`LVGL_Driver`)：连接硬件驱动和LVGL图形库
 - **应用层**：
   - `LVGL_UI`：加载并运行LVGL示例界面
-  - `Wireless`：启动Wi-Fi并建立UDP服务
   - `RGB`：控制LED灯带动态效果
 
 ### 技术选型
