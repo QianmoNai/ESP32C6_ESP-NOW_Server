@@ -251,8 +251,8 @@ static void update_udp_status_timer_cb(lv_timer_t * t)
 // 从机MAC地址配置（全局变量，方便修改）
 static uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 从机1 MAC
 static uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 从机2 MAC
-static uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE2};  // 从机3 MAC
-static uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE3};  // 从机4 MAC
+static uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 从机3 MAC
+static uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 从机4 MAC
 
 // 配置从机MAC地址的函数
 void configure_slave_mac(int slave_id, const uint8_t *mac_addr)
@@ -286,14 +286,14 @@ void configure_slave_mac(int slave_id, const uint8_t *mac_addr)
     }
 }
 
-// 更新UDP接收数据显示
+// 更新ESP-NOW接收数据显示
 void update_udp_status_display(const char *source_mac, const char *data, size_t data_len)
 {
     // 定义从机MAC地址（示例地址，需要根据实际情况修改）
     const uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 示例MAC1
     const uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 示例MAC2
-    const uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE2};  // 示例MAC3
-    const uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE3};  // 示例MAC4
+    const uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 示例MAC3
+    const uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 示例MAC4
     
     // 将字符串MAC转换为字节数组进行比较
     uint8_t received_mac[6];
@@ -306,115 +306,170 @@ void update_udp_status_display(const char *source_mac, const char *data, size_t 
         return;  // 无效的MAC地址
     }
     
-    // 检查数据是否为有效的文本格式（包含可打印字符）
-    bool is_text_data = false;
-    if (data && data_len > 0) {
-        // 检查是否包含"MSG#"字符串，表明这是文本数据
-        for (size_t i = 0; i < data_len - 3; i++) {
-            if (strncmp(&data[i], "MSG#", 4) == 0) {
-                is_text_data = true;
-                break;
-            }
-        }
+    // 解析 4 字节计数器值 (uint32_t, little-endian)
+    uint32_t counter_value = 0;
+    if (data != NULL && data_len == 4) {
+        counter_value = (uint32_t)((uint8_t)data[0]) |
+                       ((uint32_t)((uint8_t)data[1]) << 8) |
+                       ((uint32_t)((uint8_t)data[2]) << 16) |
+                       ((uint32_t)((uint8_t)data[3]) << 24);
     }
-    
-    // 提取数据中的数字部分（从"MSG#123@1234567890ms"中提取"123"）
-    char extracted_num[16] = {0};
-    if (is_text_data) {
-        // 查找"MSG#"后的数字
-        const char *msg_start = strstr(data, "MSG#");
-        if (msg_start) {
-            msg_start += 4; // 跳过"MSG#"
-            // 查找"@"符号
-            const char *at_pos = strstr(msg_start, "@");
-            if (at_pos) {
-                // 提取"#"和"@"之间的数字
-                size_t num_len = at_pos - msg_start;
-                if (num_len > 0 && num_len < sizeof(extracted_num)) {
-                    strncpy(extracted_num, msg_start, num_len);
-                    extracted_num[num_len] = '\0';
-                }
-            }
-        }
-    }
-    
-    // 判断是从机1还是从机2
+
+    // 判断是从机 1-4
     if (memcmp(received_mac, slave1_mac, 6) == 0) {
-        // 从机1数据
-        if (is_text_data && strlen(extracted_num) > 0) {
-            // 文本数据 - 只显示提取的数字
-            snprintf(slave1_data, sizeof(slave1_data), "%s", extracted_num);
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机1 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        if (data != NULL && data_len == 4) {
+            snprintf(slave1_data, sizeof(slave1_data), "%lu", counter_value);
+            printf("[UI-UPDATE] 从机 1 (%s) 计数器值：%lu\n", source_mac, counter_value);
         } else {
-            // 二进制数据或无效格式 - 显示二进制标记
-            snprintf(slave1_data, sizeof(slave1_data), "BIN");
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机1 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+            snprintf(slave1_data, sizeof(slave1_data), "--");
+            printf("[UI-UPDATE] 从机 1 (%s) 无效数据长度：%zu\n", source_mac, data_len);
         }
-        
-        // 记录接收时间
         slave1_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave2_mac, 6) == 0) {
-        // 从机2数据
-        if (is_text_data && strlen(extracted_num) > 0) {
-            // 文本数据 - 只显示提取的数字
-            snprintf(slave2_data, sizeof(slave2_data), "%s", extracted_num);
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机2 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        if (data != NULL && data_len == 4) {
+            snprintf(slave2_data, sizeof(slave2_data), "%lu", counter_value);
+            printf("[UI-UPDATE] 从机 2 (%s) 计数器值：%lu\n", source_mac, counter_value);
         } else {
-            // 二进制数据或无效格式 - 显示二进制标记
-            snprintf(slave2_data, sizeof(slave2_data), "BIN");
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机2 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+            snprintf(slave2_data, sizeof(slave2_data), "--");
+            printf("[UI-UPDATE] 从机 2 (%s) 无效数据长度：%zu\n", source_mac, data_len);
         }
-        
-        // 记录接收时间
         slave2_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave3_mac, 6) == 0) {
-        // 从机3数据
-        if (is_text_data && strlen(extracted_num) > 0) {
-            // 文本数据 - 只显示提取的数字
-            snprintf(slave3_data, sizeof(slave3_data), "%s", extracted_num);
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机3 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        if (data != NULL && data_len == 4) {
+            snprintf(slave3_data, sizeof(slave3_data), "%lu", counter_value);
+            printf("[UI-UPDATE] 从机 3 (%s) 计数器值：%lu\n", source_mac, counter_value);
         } else {
-            // 二进制数据或无效格式 - 显示二进制标记
-            snprintf(slave3_data, sizeof(slave3_data), "BIN");
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机3 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+            snprintf(slave3_data, sizeof(slave3_data), "--");
+            printf("[UI-UPDATE] 从机 3 (%s) 无效数据长度：%zu\n", source_mac, data_len);
         }
-        
-        // 记录接收时间
         slave3_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave4_mac, 6) == 0) {
-        // 从机4数据
-        if (is_text_data && strlen(extracted_num) > 0) {
-            // 文本数据 - 只显示提取的数字
-            snprintf(slave4_data, sizeof(slave4_data), "%s", extracted_num);
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机4 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+        if (data != NULL && data_len == 4) {
+            snprintf(slave4_data, sizeof(slave4_data), "%lu", counter_value);
+            printf("[UI-UPDATE] 从机 4 (%s) 计数器值：%lu\n", source_mac, counter_value);
         } else {
-            // 二进制数据或无效格式 - 显示二进制标记
-            snprintf(slave4_data, sizeof(slave4_data), "BIN");
-            // 打印调试信息
-            printf("[UI-UPDATE] 从机4 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+            snprintf(slave4_data, sizeof(slave4_data), "--");
+            printf("[UI-UPDATE] 从机 4 (%s) 无效数据长度：%zu\n", source_mac, data_len);
         }
-        
-        // 记录接收时间
         slave4_last_recv_time = xTaskGetTickCount();
         
     } else {
-        // 未知MAC地址，打印调试信息但不更新UI
-        if (is_text_data) {
-            printf("[UI-UPDATE] 未知设备 (%s) 文本数据: %.30s\n", source_mac, data);
-        } else {
-            printf("[UI-UPDATE] 未知设备 (%s) 二进制数据 (%zu 字节)\n", source_mac, data_len);
-        }
+        printf("[UI-UPDATE] 未知设备 (%s) 数据：%zu 字节\n", source_mac, data_len);
     }
+
+
+    // // 检查数据是否为有效的文本格式（包含可打印字符）
+    // bool is_text_data = false;
+    // if (data && data_len > 0) {
+    //     // 检查是否包含"MSG#"字符串，表明这是文本数据
+    //     for (size_t i = 0; i < data_len - 3; i++) {
+    //         if (strncmp(&data[i], "MSG#", 4) == 0) {
+    //             is_text_data = true;
+    //             break;
+    //         }
+    //     }
+    // }
+    
+    // // 提取数据中的数字部分（从"MSG#123@1234567890ms"中提取"123"）
+    // char extracted_num[16] = {0};
+    // if (is_text_data) {
+    //     // 查找"MSG#"后的数字
+    //     const char *msg_start = strstr(data, "MSG#");
+    //     if (msg_start) {
+    //         msg_start += 4; // 跳过"MSG#"
+    //         // 查找"@"符号
+    //         const char *at_pos = strstr(msg_start, "@");
+    //         if (at_pos) {
+    //             // 提取"#"和"@"之间的数字
+    //             size_t num_len = at_pos - msg_start;
+    //             if (num_len > 0 && num_len < sizeof(extracted_num)) {
+    //                 strncpy(extracted_num, msg_start, num_len);
+    //                 extracted_num[num_len] = '\0';
+    //             }
+    //         }
+    //     }
+    // }
+    
+    // 判断是从机1还是从机2
+    // if (memcmp(received_mac, slave1_mac, 6) == 0) {
+    //     // 从机1数据
+    //     if (is_text_data && strlen(extracted_num) > 0) {
+    //         // 文本数据 - 只显示提取的数字
+    //         snprintf(slave1_data, sizeof(slave1_data), "%s", extracted_num);
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机1 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+    //     } else {
+    //         // 二进制数据或无效格式 - 显示二进制标记
+    //         snprintf(slave1_data, sizeof(slave1_data), "BIN");
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机1 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+    //     }
+        
+    //     // 记录接收时间
+    //     slave1_last_recv_time = xTaskGetTickCount();
+        
+    // } else if (memcmp(received_mac, slave2_mac, 6) == 0) {
+    //     // 从机2数据
+    //     if (is_text_data && strlen(extracted_num) > 0) {
+    //         // 文本数据 - 只显示提取的数字
+    //         snprintf(slave2_data, sizeof(slave2_data), "%s", extracted_num);
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机2 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+    //     } else {
+    //         // 二进制数据或无效格式 - 显示二进制标记
+    //         snprintf(slave2_data, sizeof(slave2_data), "BIN");
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机2 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+    //     }
+        
+    //     // 记录接收时间
+    //     slave2_last_recv_time = xTaskGetTickCount();
+        
+    // } else if (memcmp(received_mac, slave3_mac, 6) == 0) {
+    //     // 从机3数据
+    //     if (is_text_data && strlen(extracted_num) > 0) {
+    //         // 文本数据 - 只显示提取的数字
+    //         snprintf(slave3_data, sizeof(slave3_data), "%s", extracted_num);
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机3 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+    //     } else {
+    //         // 二进制数据或无效格式 - 显示二进制标记
+    //         snprintf(slave3_data, sizeof(slave3_data), "BIN");
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机3 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+    //     }
+        
+    //     // 记录接收时间
+    //     slave3_last_recv_time = xTaskGetTickCount();
+        
+    // } else if (memcmp(received_mac, slave4_mac, 6) == 0) {
+    //     // 从机4数据
+    //     if (is_text_data && strlen(extracted_num) > 0) {
+    //         // 文本数据 - 只显示提取的数字
+    //         snprintf(slave4_data, sizeof(slave4_data), "%s", extracted_num);
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机4 (%s) 数据更新: %s (原始: %.30s)\n", source_mac, extracted_num, data);
+    //     } else {
+    //         // 二进制数据或无效格式 - 显示二进制标记
+    //         snprintf(slave4_data, sizeof(slave4_data), "BIN");
+    //         // 打印调试信息
+    //         printf("[UI-UPDATE] 从机4 (%s) 接收到二进制数据 (%zu 字节)\n", source_mac, data_len);
+    //     }
+        
+    //     // 记录接收时间
+    //     slave4_last_recv_time = xTaskGetTickCount();
+        
+    // } else {
+    //     // 未知MAC地址，打印调试信息但不更新UI
+    //     if (is_text_data) {
+    //         printf("[UI-UPDATE] 未知设备 (%s) 文本数据: %.30s\n", source_mac, data);
+    //     } else {
+    //         printf("[UI-UPDATE] 未知设备 (%s) 二进制数据 (%zu 字节)\n", source_mac, data_len);
+    //     }
+    // }
 }
 
 // 更新UDP发送时间
