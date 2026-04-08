@@ -14,6 +14,9 @@ static uint8_t broadcast_mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 // 性能统计全局变量
 static espnow_stats_t espnow_stats = {0};
 
+// 从机控制状态全局变量
+static slave_control_t slave_control = {0};
+
 // 初始化ESP-NOW模块
 esp_err_t espnow_comm_init(void)
 {
@@ -25,6 +28,9 @@ esp_err_t espnow_comm_init(void)
         ESP_LOGE(TAG, "Failed to create mutex");
         return ESP_ERR_NO_MEM;
     }
+    
+    // 初始化从机控制状态
+    espnow_init_slave_control();
     
     // 初始化对等节点列表
     memset(espnow_peers, 0, sizeof(espnow_peers));
@@ -556,6 +562,21 @@ void espnow_recv_cb(const esp_now_recv_info_t *recv_info, const uint8_t *data, i
     if (data_len > 64) printf("...");
     printf("\n");
     
+    // 处理从机状态切换命令（来自 MAC: 60:55:F9:68:A7:80）
+    static const uint8_t controller_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
+    if (memcmp(recv_info->src_addr, controller_mac, 6) == 0) {
+        // 数据为 uint8_t 类型，值为 1~4 表示切换对应从机状态
+        if (data_len >= 1) {
+            uint8_t cmd = data[0];
+            if (cmd >= 1 && cmd <= 4) {
+                ESP_LOGI(TAG, "[CMD] 收到从机 %d 状态切换命令", cmd);
+                espnow_toggle_slave_status(cmd);
+            } else {
+                ESP_LOGW(TAG, "[CMD] 收到无效命令: %d (有效范围: 1-4)", cmd);
+            }
+        }
+    }
+    
     // 创建数据包
     espnow_packet_t packet;
     memcpy(packet.src_mac, recv_info->src_addr, 6);
@@ -789,4 +810,112 @@ uint8_t get_current_wifi_channel(void)
         ESP_LOGE(TAG, "Failed to get WiFi channel: %s", esp_err_to_name(ret));
         return ESPNOW_DEFAULT_CHANNEL; // 返回默认信道
     }
+}
+
+// ==================== 从机控制状态函数实现 ====================
+
+// 初始化从机控制状态
+void espnow_init_slave_control(void)
+{
+    memset(&slave_control, 0, sizeof(slave_control));
+    // 默认所有从机状态为0
+    for (int i = 0; i < MAX_SLAVES; i++) {
+        slave_control.slave_status[i] = 0;
+    }
+    ESP_LOGI(TAG, "从机控制状态已初始化，默认状态: 0000");
+}
+
+// 设置指定从机的状态
+void espnow_set_slave_status(uint8_t slave_id, uint8_t status)
+{
+    if (slave_id < 1 || slave_id > MAX_SLAVES) {
+        ESP_LOGE(TAG, "无效的从机ID: %d (有效范围: 1-%d)", slave_id, MAX_SLAVES);
+        return;
+    }
+    
+    if (status > 9) {
+        ESP_LOGW(TAG, "从机状态值 %d 超出范围(0-9)，将自动取模", status);
+        status = status % 10;
+    }
+    
+    slave_control.slave_status[slave_id - 1] = status;
+    
+    ESP_LOGI(TAG, "从机 %d 状态已设置为: %d", slave_id, status);
+    ESP_LOGI(TAG, "当前所有从机状态: %d%d%d%d", 
+             slave_control.slave_status[0],
+             slave_control.slave_status[1],
+             slave_control.slave_status[2],
+             slave_control.slave_status[3]);
+}
+
+// 获取指定从机的状态
+uint8_t espnow_get_slave_status(uint8_t slave_id)
+{
+    if (slave_id < 1 || slave_id > MAX_SLAVES) {
+        ESP_LOGE(TAG, "无效的从机ID: %d (有效范围: 1-%d)", slave_id, MAX_SLAVES);
+        return 0;
+    }
+    
+    return slave_control.slave_status[slave_id - 1];
+}
+
+// 获取所有从机状态字符串
+void espnow_get_all_slave_status(char *status_str)
+{
+    if (status_str == NULL) {
+        return;
+    }
+    
+    // 使用字符常量 '0'-'9' 来避免格式化警告
+    status_str[0] = '0' + slave_control.slave_status[0];
+    status_str[1] = '0' + slave_control.slave_status[1];
+    status_str[2] = '0' + slave_control.slave_status[2];
+    status_str[3] = '0' + slave_control.slave_status[3];
+    status_str[4] = '\0';
+}
+
+// 设置所有从机状态
+void espnow_set_all_slave_status(const char *status_str)
+{
+    if (status_str == NULL || strlen(status_str) < 4) {
+        ESP_LOGE(TAG, "无效的状态字符串，需要4位数字");
+        return;
+    }
+    
+    for (int i = 0; i < MAX_SLAVES; i++) {
+        char c = status_str[i];
+        if (c >= '0' && c <= '9') {
+            slave_control.slave_status[i] = c - '0';
+        } else {
+            ESP_LOGW(TAG, "状态字符串第 %d 位无效: '%c'，使用默认值 0", i + 1, c);
+            slave_control.slave_status[i] = 0;
+        }
+    }
+    
+    ESP_LOGI(TAG, "所有从机状态已设置为: %d%d%d%d",
+             slave_control.slave_status[0],
+             slave_control.slave_status[1],
+             slave_control.slave_status[2],
+             slave_control.slave_status[3]);
+}
+
+// 切换指定从机的状态 (0 <-> 1)
+void espnow_toggle_slave_status(uint8_t slave_id)
+{
+    if (slave_id < 1 || slave_id > MAX_SLAVES) {
+        ESP_LOGE(TAG, "无效的从机ID: %d (有效范围: 1-%d)", slave_id, MAX_SLAVES);
+        return;
+    }
+    
+    // 切换状态：0变1，非0变0
+    uint8_t current_status = slave_control.slave_status[slave_id - 1];
+    uint8_t new_status = (current_status == 0) ? 1 : 0;
+    slave_control.slave_status[slave_id - 1] = new_status;
+    
+    ESP_LOGI(TAG, "[TOGGLE] 从机 %d 状态切换: %d -> %d", slave_id, current_status, new_status);
+    ESP_LOGI(TAG, "当前所有从机状态: %d%d%d%d", 
+             slave_control.slave_status[0],
+             slave_control.slave_status[1],
+             slave_control.slave_status[2],
+             slave_control.slave_status[3]);
 }

@@ -40,8 +40,39 @@ menu "Example Configuration"
     config LV_FONT_MONTSERRAT_16
         bool "Enable Montserrat 16"
         default y if !LV_CONF_MINIMAL
-        
 
+endmenu
 
-     
+menu "Serial Configuration"
+    config SERIAL_UART_NUM
+        int "UART port number"
+        default 1
+        range 0 2
+        help
+            Select UART port number (0, 1, or 2).
+            Note: UART0 is usually used for console output.
+
+    config SERIAL_TX_PIN
+        int "TX GPIO pin"
+        default 7
+        help
+            GPIO pin number for UART TX.
+
+    config SERIAL_RX_PIN
+        int "RX GPIO pin"
+        default 6
+        help
+            GPIO pin number for UART RX.
+
+    config SERIAL_BAUD_RATE
+        int "Baud rate"
+        default 115200
+        help
+            UART baud rate.
+
+    config SERIAL_BUF_SIZE
+        int "Buffer size"
+        default 1024
+        help
+            UART buffer size in bytes.
 endmenu

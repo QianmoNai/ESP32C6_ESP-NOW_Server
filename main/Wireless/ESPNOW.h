@@ -18,7 +18,13 @@
 #define ESPNOW_QUEUE_SIZE       20        // 接收队列大小
 #define ESPNOW_DATA_MAXLEN      250       // ESP-NOW最大数据长度
 #define MAX_PEERS               20        // 最大对等节点数量
+#define MAX_SLAVES              4         // 最大从机数量
 // 移除硬编码的ESPNOW_CHANNEL，改为动态获取当前WiFi信道
+
+// 从机控制状态结构体
+typedef struct {
+    uint8_t slave_status[MAX_SLAVES];     // 四个从机的控制状态 (0-9)
+} slave_control_t;
 
 // ESP-NOW对等节点状态
 typedef enum {
@@ -98,6 +104,15 @@ void mac_to_str(const uint8_t *mac, char *str, size_t max_len);
 esp_err_t str_to_mac(const char *str, uint8_t *mac);
 void get_device_mac(uint8_t *mac);
 uint8_t get_current_wifi_channel(void);
+
+// 从机控制状态函数
+void espnow_init_slave_control(void);                          // 初始化从机控制状态
+void espnow_set_slave_status(uint8_t slave_id, uint8_t status); // 设置指定从机的状态
+uint8_t espnow_get_slave_status(uint8_t slave_id);              // 获取指定从机的状态
+void espnow_get_all_slave_status(char *status_str);             // 获取所有从机状态字符串
+void espnow_set_all_slave_status(const char *status_str);       // 设置所有从机状态
+void espnow_toggle_slave_status(uint8_t slave_id);              // 切换指定从机的状态 (0<->1)
+// 注意: configure_slave_mac 函数在 LVGL_Example.c 中实现
 
 // ESP-NOW回调函数
 void espnow_send_cb(const uint8_t *mac_addr, esp_now_send_status_t status);

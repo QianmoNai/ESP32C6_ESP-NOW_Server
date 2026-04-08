@@ -10,6 +10,68 @@
 #include "LVGL_Example.h"
 #include "UDP.h"
 #include "ESPNOW.h"
+#include "Serial.h"
+
+// 串口接收回调函数 - 支持从机状态控制
+static void serial_rx_callback(const uint8_t *data, size_t len)
+{
+    if (data == NULL || len == 0) {
+        return;
+    }
+    
+    // 将数据转换为字符串
+    char rx_str[16] = {0};
+    size_t copy_len = (len < sizeof(rx_str) - 1) ? len : (sizeof(rx_str) - 1);
+    memcpy(rx_str, data, copy_len);
+    rx_str[copy_len] = '\0';
+    
+    // 去除换行符
+    for (int i = 0; i < strlen(rx_str); i++) {
+        if (rx_str[i] == '\r' || rx_str[i] == '\n') {
+            rx_str[i] = '\0';
+            break;
+        }
+    }
+    
+    // 检查是否为4位数字
+    if (strlen(rx_str) == 4) {
+        bool is_all_digits = true;
+        for (int i = 0; i < 4; i++) {
+            if (rx_str[i] < '0' || rx_str[i] > '9') {
+                is_all_digits = false;
+                break;
+            }
+        }
+        
+        if (is_all_digits) {
+            // 检查是否为查询命令 (9999)
+            if (strcmp(rx_str, "9999") == 0) {
+                // 查询当前从机状态
+                char status_str[5];
+                espnow_get_all_slave_status(status_str);
+                // Serial_Printf("\r\n[STATUS] 当前从机状态: %s\r\n", status_str);
+                // Serial_Printf("[STATUS] 从机1: %c, 从机2: %c, 从机3: %c, 从机4: %c\r\n",
+                //              status_str[0], status_str[1], status_str[2], status_str[3]);
+                Serial_Printf("%c%c%c%c\r\n",status_str[0], status_str[1], status_str[2], status_str[3]);
+                return;
+            }
+            else
+            {
+                // 设置从机状态
+                espnow_set_all_slave_status(rx_str);
+                char status_str[5];
+                espnow_get_all_slave_status(status_str);
+                // Serial_Printf("\r\n[CONFIG] 从机状态已更新: %s\r\n", status_str);
+                Serial_Printf("%s\r\n", status_str);
+                return;
+            }
+        }
+    }
+    
+    // 非命令格式，回显接收到的数据
+    // Serial_Printf("\r\n[ECHO] 收到: %s\r\n", rx_str);
+    // Serial_Printf("[HELP] 发送4位数字设置状态(如1234)，发送9999查询状态\r\n");
+}
 
 // ESP-NOW发送任务 - 专门负责发送数据
 static void espnow_send_task(void *pvParameters)
@@ -43,9 +105,13 @@ static void espnow_send_task(void *pvParameters)
     printf("[SEND-TASK] ESP-NOW发送任务已启动，优先级: %d\n", uxTaskPriorityGet(NULL));
     
     while (1) {
-        // 创建更详细的测试消息
+        // 获取从机控制状态字符串
+        char slave_status_str[5];
+        espnow_get_all_slave_status(slave_status_str);
+        
+        // 创建包含从机控制状态的消息
         uint32_t timestamp = esp_timer_get_time() / 1000;
-        snprintf(test_msg, sizeof(test_msg), "MSG#%lu@%lums", counter, timestamp);
+        snprintf(test_msg, sizeof(test_msg), "MSG#%s@%lums", slave_status_str, timestamp);
         
         // 添加发送重试机制
         esp_err_t result = ESP_FAIL;
@@ -144,6 +210,13 @@ static void espnow_receive_task(void *pvParameters)
             }
             printf("\n");
             
+            // 从指定MAC地址接收的数据转发到串口
+            // MAC: 60:55:F9:68:A7:80
+            const uint8_t target_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
+            if (memcmp(received_packet.src_mac, target_mac, 6) == 0) {
+                Serial_Write(received_packet.data, received_packet.data_len);
+            }
+            
             // 更新UI显示
             update_udp_status_display(src_mac, 
                                     (const char*)received_packet.data, received_packet.data_len);
@@ -175,6 +248,12 @@ void app_main(void)
     LCD_Init();
     BK_Light(50);
     LVGL_Init();                            // returns the screen object
+    
+    // 初始化串口
+    Serial_Init();
+    Serial_Set_Rx_Callback(serial_rx_callback);
+    // Serial_Write_String("Serial port initialized!\r\n");
+    // Serial_Printf("ESP32-C6 Serial Demo - Build: %s %s\r\n", __DATE__, __TIME__);
 
 /********************* Demo *********************/
     Lvgl_Example1();
@@ -188,7 +267,7 @@ void app_main(void)
     // 配置从机MAC地址示例（请根据实际情况修改）
     // 这里使用示例MAC地址，实际使用时请替换为真实的从机MAC地址
     uint8_t example_slave1[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};
-    uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};
+    uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};
     uint8_t example_slave3[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};
     uint8_t example_slave4[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};
     

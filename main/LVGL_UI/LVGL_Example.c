@@ -250,7 +250,7 @@ static void update_udp_status_timer_cb(lv_timer_t * t)
 
 // 从机MAC地址配置（全局变量，方便修改）
 static uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 从机1 MAC
-static uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 从机2 MAC
+static uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};  // 从机2 MAC
 static uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 从机3 MAC
 static uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 从机4 MAC
 
@@ -291,7 +291,7 @@ void update_udp_status_display(const char *source_mac, const char *data, size_t 
 {
     // 定义从机MAC地址（示例地址，需要根据实际情况修改）
     const uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 示例MAC1
-    const uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE1};  // 示例MAC2
+    const uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};  // 示例MAC2
     const uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 示例MAC3
     const uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 示例MAC4
     
@@ -306,53 +306,50 @@ void update_udp_status_display(const char *source_mac, const char *data, size_t 
         return;  // 无效的MAC地址
     }
     
-    // 解析 4 字节计数器值 (uint32_t, little-endian)
-    uint32_t counter_value = 0;
-    if (data != NULL && data_len == 4) {
-        counter_value = (uint32_t)((uint8_t)data[0]) |
-                       ((uint32_t)((uint8_t)data[1]) << 8) |
-                       ((uint32_t)((uint8_t)data[2]) << 16) |
-                       ((uint32_t)((uint8_t)data[3]) << 24);
+    // 解析从机返回的状态值 (uint8_t 类型)
+    uint8_t status_value = 0;
+    if (data != NULL && data_len >= 1) {
+        status_value = (uint8_t)data[0];
     }
 
     // 判断是从机 1-4
     if (memcmp(received_mac, slave1_mac, 6) == 0) {
-        if (data != NULL && data_len == 4) {
-            snprintf(slave1_data, sizeof(slave1_data), "%lu", counter_value);
-            printf("[UI-UPDATE] 从机 1 (%s) 计数器值：%lu\n", source_mac, counter_value);
+        if (data != NULL && data_len >= 1) {
+            snprintf(slave1_data, sizeof(slave1_data), "%u", status_value);
+            printf("[UI-UPDATE] 从机 1 (%s) 状态值：%u\n", source_mac, status_value);
         } else {
             snprintf(slave1_data, sizeof(slave1_data), "--");
-            printf("[UI-UPDATE] 从机 1 (%s) 无效数据长度：%zu\n", source_mac, data_len);
+            printf("[UI-UPDATE] 从机 1 (%s) 无数据\n", source_mac);
         }
         slave1_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave2_mac, 6) == 0) {
-        if (data != NULL && data_len == 4) {
-            snprintf(slave2_data, sizeof(slave2_data), "%lu", counter_value);
-            printf("[UI-UPDATE] 从机 2 (%s) 计数器值：%lu\n", source_mac, counter_value);
+        if (data != NULL && data_len >= 1) {
+            snprintf(slave2_data, sizeof(slave2_data), "%u", status_value);
+            printf("[UI-UPDATE] 从机 2 (%s) 状态值：%u\n", source_mac, status_value);
         } else {
             snprintf(slave2_data, sizeof(slave2_data), "--");
-            printf("[UI-UPDATE] 从机 2 (%s) 无效数据长度：%zu\n", source_mac, data_len);
+            printf("[UI-UPDATE] 从机 2 (%s) 无数据\n", source_mac);
         }
         slave2_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave3_mac, 6) == 0) {
-        if (data != NULL && data_len == 4) {
-            snprintf(slave3_data, sizeof(slave3_data), "%lu", counter_value);
-            printf("[UI-UPDATE] 从机 3 (%s) 计数器值：%lu\n", source_mac, counter_value);
+        if (data != NULL && data_len >= 1) {
+            snprintf(slave3_data, sizeof(slave3_data), "%u", status_value);
+            printf("[UI-UPDATE] 从机 3 (%s) 状态值：%u\n", source_mac, status_value);
         } else {
             snprintf(slave3_data, sizeof(slave3_data), "--");
-            printf("[UI-UPDATE] 从机 3 (%s) 无效数据长度：%zu\n", source_mac, data_len);
+            printf("[UI-UPDATE] 从机 3 (%s) 无数据\n", source_mac);
         }
         slave3_last_recv_time = xTaskGetTickCount();
         
     } else if (memcmp(received_mac, slave4_mac, 6) == 0) {
-        if (data != NULL && data_len == 4) {
-            snprintf(slave4_data, sizeof(slave4_data), "%lu", counter_value);
-            printf("[UI-UPDATE] 从机 4 (%s) 计数器值：%lu\n", source_mac, counter_value);
+        if (data != NULL && data_len >= 1) {
+            snprintf(slave4_data, sizeof(slave4_data), "%u", status_value);
+            printf("[UI-UPDATE] 从机 4 (%s) 状态值：%u\n", source_mac, status_value);
         } else {
             snprintf(slave4_data, sizeof(slave4_data), "--");
-            printf("[UI-UPDATE] 从机 4 (%s) 无效数据长度：%zu\n", source_mac, data_len);
+            printf("[UI-UPDATE] 从机 4 (%s) 无数据\n", source_mac);
         }
         slave4_last_recv_time = xTaskGetTickCount();
         
