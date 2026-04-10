@@ -1,118 +1,242 @@
-# ESP32-C6 LCD 1.47英寸显示屏测试项目（作为ESP-NOW通信的主机）
+# ESP32-C6 LCD 1.47 测试工程
 
-本项目是基于ESP32-C6芯片的LCD显示屏（1.47英寸）功能测试与驱动开发示例，集成LVGL图形库实现GUI显示，并支持RGB灯带控制和无线通信（UDP）功能。
+基于 ESP-IDF 的 ESP32-C6 1.47 寸 LCD 演示工程，当前主要用于做一个带屏幕的人机界面主控，通过串口接收 4 位控制指令，再用 ESP-NOW 广播控制 4 个从机，同时在屏幕上显示主机状态和从机在线情况。
 
+## 项目定位
 
+这个工程不是通用模板，而是一个偏比赛/联调场景的主机程序。当前默认运行链路如下：
 
-## 项目概述
+1. 初始化 Wi-Fi STA 模式，但不连接路由器
+2. 固定在 ESP-NOW 信道 `1`
+3. 初始化 LCD、背光、LVGL 界面、RGB 灯和 UART1
+4. 上电后向 4 个从机广播一次当前状态
+5. 后续通过串口输入 4 位数字命令触发新的 ESP-NOW 广播
+6. 接收从机回包，在 LCD 上显示 D1-D4 的在线状态
 
-该项目旨在演示在微雪1.47寸LCD屏幕ESP32-C6开发板的ESP-NOW无线通信主机功能，用于机创比赛的无线电机控制，并利用LVGL图形库创建丰富的用户界面。此外，项目还包含了RGB灯带控制和UDP无线通信功能，可用于物联网原型开发。
+## 当前实现的功能
 
-## 主要功能
+- ST7789T 屏幕驱动，分辨率 `172x320`
+- LVGL 状态界面，显示：
+  - ESP-NOW 是否初始化成功
+  - 本机 MAC 地址
+  - 当前信道
+  - 4 个从机的在线/离线状态
+- WS2812 RGB 灯控制
+- UART1 指令输入，默认波特率 `115200`
+- ESP-NOW 广播发送与接收
+- 预留 UDP 模块代码
 
-- LCD屏幕驱动：基于ST7789T控制器实现SPI接口的LCD初始化与图像绘制
-- LVGL图形界面：集成LVGL开源GUI库，运行示例UI界面
-- RGB灯带控制：使用WS2812协议通过RMT或SPI驱动LED灯带
-- UDP无线通信：支持通过Wi-Fi UDP协议收发数据，用于远程控制或状态同步
+## 需要先知道的实际状态
 
-## 技术架构
+- 默认主链路是 `串口 + ESP-NOW + LCD UI`
+- `UDP.c` 已经实现，但 `app_main()` 里当前没有调用 `udp_comm_init()`，所以默认运行时不会启用 UDP 通信
+- 从机数量在当前逻辑里固定按 `4` 个处理
+- 代码中已经写死了 4 个示例从机 MAC 地址，联调前必须改成你自己的设备地址
 
-### 系统组成
+## 硬件与引脚
 
-- **硬件驱动层** (`LCD_Driver`)：负责底层LCD屏幕和RGB灯带的控制
-- **中间件层** (`LVGL_Driver`)：连接硬件驱动和LVGL图形库
-- **应用层**：
-  - `LVGL_UI`：加载并运行LVGL示例界面
-  - `RGB`：控制LED灯带动态效果
+### LCD 接口
 
-### 技术选型
+来自 [`main/LCD_Driver/ST7789.h`](./main/LCD_Driver/ST7789.h)：
 
-- MCU: ESP32-C6
-- GUI库: LVGL (Light and Versatile Graphics Library)
-- 开发框架: ESP-IDF (Espressif IoT Development Framework)
-- LED驱动库: espressif__led_strip（支持RMT/SPI）
-- 通信协议: Wi-Fi + UDP
+| 功能 | GPIO |
+| --- | --- |
+| LCD SCLK | 7 |
+| LCD MOSI | 6 |
+| LCD MISO | 5 |
+| LCD CS | 14 |
+| LCD DC | 15 |
+| LCD RST | 21 |
+| 背光 | 22 |
 
-## 开发环境搭建
+### 其他外设
 
-### 必需工具
+| 功能 | GPIO | 说明 |
+| --- | --- | --- |
+| WS2812 数据口 | 8 | 来自 `main/RGB/RGB.h` |
+| UART1 TX | 18 | 来自 `main/Serial/Serial.h` |
+| UART1 RX | 19 | 来自 `main/Serial/Serial.h` |
 
-- ESP-IDF 开发环境（推荐v5.0+，适配ESP32-C6）
-- CMake ≥ 3.16
-- Python ≥ 3.7（IDF依赖）
-- GCC for RISC-V/ESP32-C6
+## 软件环境
 
-### 环境配置步骤
+- ESP-IDF `v5.x`，建议优先使用支持 ESP32-C6 的稳定版本
+- CMake
+- Python 3
+- 已安装 ESP32-C6 工具链
 
-1. 安装ESP-IDF（支持ESP32-C6的版本，如v5.1或develop分支）
-2. 设置`IDF_PATH`环境变量
-3. 克隆项目到ESP-IDF工程目录
-4. 配置串口目标：
-   ```bash
-   idf.py set-target esp32c6
-   ```
-5. 配置项目（可选）：
-   ```bash
-   idf.py menuconfig
-   ```
+工程中的 [`main/idf_component.yml`](./main/idf_component.yml) 声明了这些依赖：
 
-## 项目构建与部署
+- `lvgl/lvgl ~8.3.0`
+- `espressif/led_strip ^2.4.1`
 
-### 构建项目
+仓库里也已经包含了对应组件目录，便于直接构建。
+
+## 快速开始
+
+### 1. 配置 ESP-IDF
+
+```bash
+idf.py set-target esp32c6
+```
+
+如果你是第一次构建，建议再执行一次：
+
+```bash
+idf.py reconfigure
+```
+
+### 2. 编译
+
 ```bash
 idf.py build
 ```
 
-### 本地开发（烧录并监视）
+### 3. 烧录并查看日志
+
 ```bash
 idf.py flash monitor
 ```
 
-### 指定串口烧录
+指定串口示例：
+
 ```bash
-idf.py -p /dev/ttyUSB0 flash
+idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-### 清理构建
-```bash
-idf.py clean
+## 启动后会发生什么
+
+`app_main()` 的初始化顺序如下：
+
+1. `Wireless_Init()`
+2. `RGB_Init()` 和 `RGB_Example()`
+3. `LCD_Init()` 和 `BK_Light(50)`
+4. `LVGL_Init()` 与 `Lvgl_Example1()`
+5. `Serial_Init()`，并注册串口接收回调
+6. 配置 4 个从机 MAC 地址
+7. 创建 ESP-NOW 发送任务和接收任务
+8. 主循环持续调用 `lv_timer_handler()`
+
+上电后，主机会立即广播一次当前状态；之后每次收到合法串口指令时再发送一次。
+
+## 串口控制协议
+
+当前串口协议很简单，定义在 [`main/main.c`](./main/main.c)：
+
+- 输入必须是 `4` 位数字
+- 每一位分别代表 1 个从机的状态
+- 例如 `1234` 表示将 4 个从机状态分别设置为 `1 2 3 4`
+- 输入 `9999` 不修改状态，而是查询当前状态并通过串口回发
+
+### 示例
+
+```text
+0000    关闭/清零四个从机状态
+1234    依次设置四个从机状态
+9999    查询当前状态
 ```
+
+非 4 位数字的串口输入当前不会参与控制逻辑。
+
+## ESP-NOW 通信说明
+
+### 默认信道
+
+- 固定信道：`1`
+- 代码位置：[`main/Wireless/Wireless.h`](./main/Wireless/Wireless.h)
+
+如果你的从机工作在其他信道，需要同步修改主机和从机配置。
+
+### 广播内容
+
+发送任务会广播类似下面的字符串：
+
+```text
+MSG#1234@5678ms
+```
+
+其中：
+
+- `1234` 是 4 个从机的当前控制状态
+- `5678ms` 是启动后的毫秒时间戳
+
+### 从机 MAC 配置
+
+当前在 [`main/main.c`](./main/main.c) 中写了 4 个示例地址：
+
+```c
+uint8_t example_slave1[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};
+uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};
+uint8_t example_slave3[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};
+uint8_t example_slave4[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};
+```
+
+联调前请务必替换成你实际从机的 MAC 地址。
+
+## 屏幕显示逻辑
+
+当前 LVGL 界面主要显示两类信息：
+
+- 主机侧：
+  - ESP-NOW 初始化状态
+  - 本机 MAC
+  - 当前信道
+- 从机侧：
+  - D1-D4 最近状态值
+  - 在线 / 离线判断结果
+
+在线判定逻辑使用一个较短超时窗口：
+
+- 主机每次发送后记录发送时间
+- 如果对应从机在 `500ms` 内回包，则标记为在线
+- 否则显示为离线
 
 ## 目录结构
 
-```
+```text
 .
-├── components              # 第三方组件
-│   ├── espressif__led_strip # LED灯带驱动库
-│   └── lvgl__lvgl          # LVGL图形库
-├── main                    # 主应用程序
-│   ├── LCD_Driver          # LCD屏幕驱动
-│   ├── LVGL_Driver         # LVGL中间件
-│   ├── LVGL_UI             # LVGL用户界面示例
-│   ├── RGB                 # RGB灯带控制
-│   ├── Wireless            # UDP无线通信
-│   └── main.c              # 主程序入口
-└── README.md               # 项目说明文档
+├── README.md
+├── CMakeLists.txt
+├── sdkconfig.defaults
+├── partitions.csv
+├── components
+│   ├── espressif__led_strip
+│   └── lvgl__lvgl
+└── main
+    ├── main.c
+    ├── LCD_Driver
+    ├── LVGL_Driver
+    ├── LVGL_UI
+    ├── RGB
+    ├── Serial
+    └── Wireless
 ```
 
-## 已知问题与注意事项
+各目录职责：
 
-1. 未提供Wi-Fi配置方式（SSID/Password硬编码或需手动设置）
-2. RGB模块可能占用较多CPU资源（取决于刷新频率）
-3. ST7789驱动可能存在初始化时序兼容性问题（依赖具体硬件连接）
-4. 当前为测试项目，不适合直接用于生产环境
-5. 组件版本未锁定，可能导致构建不一致
+- `main/LCD_Driver`：LCD 与背光驱动
+- `main/LVGL_Driver`：LVGL 刷新与显示适配
+- `main/LVGL_UI`：当前状态展示界面
+- `main/RGB`：WS2812 控制
+- `main/Serial`：UART1 收发
+- `main/Wireless`：ESP-NOW、Wi-Fi、UDP
 
-## 安全提醒
+## 已知限制
 
-- ESP-NOW通信为明文传输，未启用TLS加密
-- 默认无身份验证机制，适用于局域网测试环境
-- 生产环境中应考虑增加适当的安全措施
+- 从机数量、MAC 地址和默认信道都仍然是代码内配置，不支持运行时修改
+- UDP 模块虽然存在，但默认未接入主流程
+- [`main/SERIAL_README.md`](./main/SERIAL_README.md) 中的部分引脚描述与当前代码实现不一致，实际应以 `main/Serial/Serial.h` 为准
+- 在线状态判断目前依赖从机及时回包，网络抖动时可能出现短暂误判
+- 项目更偏联调与演示用途，不适合作为未经整理的量产版本
 
-## 技术支持和反馈
+## 建议的下一步
 
-请使用以下反馈渠道：
+如果你准备继续把这个工程做成可复用项目，优先建议补这几项：
 
-* 技术查询，请访问[esp32.com](https://esp32.com/)论坛
-* 功能请求或bug报告，请创建[GitHub issue](https://github.com/espressif/esp-idf/issues)
-* QQ：2275012286
+1. 把从机 MAC、信道、串口参数改成 `menuconfig` 可配置项
+2. 给 README 增加接线照片或 UI 截图
+3. 把 UDP 模块接入主流程，或者明确移除未使用代码
+4. 增加主机 / 从机协议说明，统一状态字定义
+
+## 联系方式
+
+- QQ：`2275012286`
