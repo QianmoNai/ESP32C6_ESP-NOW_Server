@@ -112,7 +112,10 @@ uint8_t espnow_get_slave_status(uint8_t slave_id);              // 获取指定�
 void espnow_get_all_slave_status(char *status_str);             // 获取所有从机状态字符串
 void espnow_set_all_slave_status(const char *status_str);       // 设置所有从机状态
 void espnow_toggle_slave_status(uint8_t slave_id);              // 切换指定从机的状态 (0<->1)
-// 注意: configure_slave_mac 函数在 LVGL_Example.c 中实现
+esp_err_t espnow_set_slave_mac(uint8_t slave_id, const uint8_t *mac_addr); // 设置指定从机MAC
+const uint8_t *espnow_get_slave_mac(uint8_t slave_id);          // 获取指定从机MAC
+uint8_t espnow_find_slave_id_by_mac(const uint8_t *mac_addr);   // 根据MAC查找从机ID
+bool espnow_are_slave1_and_slave2_online(void);                 // 判断从机1和从机2是否都在线
 
 // ESP-NOW回调函数
 void espnow_send_cb(const uint8_t *mac_addr, esp_now_send_status_t status);

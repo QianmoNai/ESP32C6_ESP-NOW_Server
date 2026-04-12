@@ -210,7 +210,15 @@ static void espnow_receive_task(void *pvParameters)
             // MAC: 60:55:F9:68:A7:80
             const uint8_t target_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
             if (memcmp(received_packet.src_mac, target_mac, 6) == 0) {
-                Serial_Write(received_packet.data, received_packet.data_len);
+                if (received_packet.data_len == 1 && received_packet.data[0] == 0xA4) {
+                    uint8_t reply = espnow_are_slave1_and_slave2_online() ? 0x01 : 0x00;
+                    esp_err_t ret = espnow_send_data(&reply, 1, received_packet.src_mac);
+                    printf("[RX-REPLY] Received A4 from %s, reply via ESPNOW=%02X, ret=%s\n",
+                           src_mac, reply, esp_err_to_name(ret));
+                } else {
+                    Serial_Write(received_packet.data, received_packet.data_len);
+                }
+                continue;
             }
 
             // 更新UI显示
@@ -260,17 +268,8 @@ void app_main(void)
     // lv_demo_stress();
     // lv_demo_music();
 
-    // 配置从机MAC地址示例（请根据实际情况修改）
-    // 这里使用示例MAC地址，实际使用时请替换为真实的从机MAC地址
-    uint8_t example_slave1[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};
-    uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};
-    uint8_t example_slave3[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};
-    uint8_t example_slave4[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};
-
-    configure_slave_mac(1, example_slave1);
-    configure_slave_mac(2, example_slave2);
-    configure_slave_mac(3, example_slave3);
-    configure_slave_mac(4, example_slave4);
+    // 从机MAC默认值统一由 ESPNOW 模块维护。
+    // 如需修改，从这里调用 espnow_set_slave_mac(slave_id, mac_addr) 即可。
 
     // 创建ESP-NOW发送任务，保存句柄用于任务通知
     xTaskCreate(espnow_send_task, "espnow_send", 4096, NULL, 4, &espnow_send_task_handle);

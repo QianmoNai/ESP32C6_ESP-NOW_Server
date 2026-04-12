@@ -31,10 +31,6 @@ static bool slave1_status = false;
 static bool slave2_status = false;
 static bool slave3_status = false;
 static bool slave4_status = false;
-static uint32_t slave1_last_send_time = 0;
-static uint32_t slave2_last_send_time = 0;
-static uint32_t slave3_last_send_time = 0;
-static uint32_t slave4_last_send_time = 0;
 static uint32_t slave1_last_recv_time = 0;
 static uint32_t slave2_last_recv_time = 0;
 static uint32_t slave3_last_recv_time = 0;
@@ -162,47 +158,26 @@ static void update_udp_status_timer_cb(lv_timer_t * t)
     char slave3_text[80];
     char slave4_text[80];
     
-    // 获取当前时间（tick）
-    // uint32_t current_time = xTaskGetTickCount();
-    // 离线超时阈值：发送后 500ms 内未收到回包则判为离线
+    // 离线超时阈值：最近 500ms 内未收到对应从机的数据则判为离线
     const uint32_t OFFLINE_TIMEOUT_MS = 500;
     const uint32_t OFFLINE_TIMEOUT_TICKS = OFFLINE_TIMEOUT_MS * configTICK_RATE_HZ / 1000;
+    uint32_t current_time = xTaskGetTickCount();
 
-    // 判断从机1状态：发送过 且 接收时间在发送时间之后 且 距发送时间不超过超时阈值
-    if (slave1_last_send_time > 0 &&
-        slave1_last_recv_time >= slave1_last_send_time &&
-        (slave1_last_recv_time - slave1_last_send_time) <= OFFLINE_TIMEOUT_TICKS) {
-        slave1_status = true;
-    } else {
-        slave1_status = false;
-    }
+    // 用“最近一次接收时间”判断是否在线，避免发送后清窗口导致 UI 抖动
+    slave1_status = (slave1_last_recv_time > 0) &&
+                    ((current_time - slave1_last_recv_time) <= OFFLINE_TIMEOUT_TICKS);
 
     // 判断从机2状态
-    if (slave2_last_send_time > 0 &&
-        slave2_last_recv_time >= slave2_last_send_time &&
-        (slave2_last_recv_time - slave2_last_send_time) <= OFFLINE_TIMEOUT_TICKS) {
-        slave2_status = true;
-    } else {
-        slave2_status = false;
-    }
+    slave2_status = (slave2_last_recv_time > 0) &&
+                    ((current_time - slave2_last_recv_time) <= OFFLINE_TIMEOUT_TICKS);
 
     // 判断从机3状态
-    if (slave3_last_send_time > 0 &&
-        slave3_last_recv_time >= slave3_last_send_time &&
-        (slave3_last_recv_time - slave3_last_send_time) <= OFFLINE_TIMEOUT_TICKS) {
-        slave3_status = true;
-    } else {
-        slave3_status = false;
-    }
+    slave3_status = (slave3_last_recv_time > 0) &&
+                    ((current_time - slave3_last_recv_time) <= OFFLINE_TIMEOUT_TICKS);
 
     // 判断从机4状态
-    if (slave4_last_send_time > 0 &&
-        slave4_last_recv_time >= slave4_last_send_time &&
-        (slave4_last_recv_time - slave4_last_send_time) <= OFFLINE_TIMEOUT_TICKS) {
-        slave4_status = true;
-    } else {
-        slave4_status = false;
-    }
+    slave4_status = (slave4_last_recv_time > 0) &&
+                    ((current_time - slave4_last_recv_time) <= OFFLINE_TIMEOUT_TICKS);
     
     // 更新从机1显示，包含状态
     if (slave1_status) {
@@ -247,53 +222,9 @@ static void update_udp_status_timer_cb(lv_timer_t * t)
     lv_label_set_text(slave4_label, slave4_text);
 }
 
-// 从机MAC地址配置（全局变量，方便修改）
-static uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 从机1 MAC
-static uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};  // 从机2 MAC
-static uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 从机3 MAC
-static uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 从机4 MAC
-
-// 配置从机MAC地址的函数
-void configure_slave_mac(int slave_id, const uint8_t *mac_addr)
-{
-    if (mac_addr == NULL) return;
-    
-    switch (slave_id) {
-        case 1:
-            memcpy(slave1_mac, mac_addr, 6);
-            printf("[CONFIG] 从机1 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
-            break;
-        case 2:
-            memcpy(slave2_mac, mac_addr, 6);
-            printf("[CONFIG] 从机2 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
-            break;
-        case 3:
-            memcpy(slave3_mac, mac_addr, 6);
-            printf("[CONFIG] 从机3 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
-            break;
-        case 4:
-            memcpy(slave4_mac, mac_addr, 6);
-            printf("[CONFIG] 从机4 MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                   mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
-            break;
-        default:
-            printf("[CONFIG] 错误：无效的从机ID %d\n", slave_id);
-            break;
-    }
-}
-
 // 更新ESP-NOW接收数据显示
 void update_udp_status_display(const char *source_mac, const char *data, size_t data_len)
 {
-    // 定义从机MAC地址（示例地址，需要根据实际情况修改）
-    const uint8_t slave1_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};  // 示例MAC1
-    const uint8_t slave2_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};  // 示例MAC2
-    const uint8_t slave3_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};  // 示例MAC3
-    const uint8_t slave4_mac[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};  // 示例MAC4
-    
     // 将字符串MAC转换为字节数组进行比较
     uint8_t received_mac[6];
     if (source_mac && strlen(source_mac) >= 17) {
@@ -311,54 +242,60 @@ void update_udp_status_display(const char *source_mac, const char *data, size_t 
         status_value = (uint8_t)data[0];
     }
 
+    uint8_t slave_id = espnow_find_slave_id_by_mac(received_mac);
+
     // 判断是从机 1-4
-    if (memcmp(received_mac, slave1_mac, 6) == 0) {
-        if (data != NULL && data_len == 1 && status_value > 0x0F) {
-            snprintf(slave1_data, sizeof(slave1_data), "%02X", status_value);
-            printf("[UI-UPDATE] 从机 1 (%s) 状态值：%02X\n", source_mac, status_value);
-            // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
-            Serial_Write((const uint8_t *)data, 1);
-        } else if(data != NULL && data_len == 1 && status_value <= 0x0F){
+    if (slave_id == 1) {
+        if (data != NULL && data_len == 1) {
             slave1_last_recv_time = xTaskGetTickCount();
+            if (status_value > 0x0F) {
+                snprintf(slave1_data, sizeof(slave1_data), "%02X", status_value);
+                printf("[UI-UPDATE] 从机 1 (%s) 状态值：%02X\n", source_mac, status_value);
+                // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
+                Serial_Write((const uint8_t *)data, 1);
+            }
         }else {
             snprintf(slave1_data, sizeof(slave1_data), "--");
             printf("[UI-UPDATE] 从机 1 (%s) 无数据\n", source_mac);
         }
 
-    } else if (memcmp(received_mac, slave2_mac, 6) == 0) {
-        if (data != NULL && data_len == 1 && status_value > 0x0F) {
-            snprintf(slave2_data, sizeof(slave2_data), "%02X", status_value);
-            printf("[UI-UPDATE] 从机 2 (%s) 状态值：%02X\n", source_mac, status_value);
-            // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
-            Serial_Write((const uint8_t *)data, 1);
-        } else if(data != NULL && data_len == 1 && status_value <= 0x0F){
+    } else if (slave_id == 2) {
+        if (data != NULL && data_len == 1) {
             slave2_last_recv_time = xTaskGetTickCount();
+            if (status_value > 0x0F) {
+                snprintf(slave2_data, sizeof(slave2_data), "%02X", status_value);
+                printf("[UI-UPDATE] 从机 2 (%s) 状态值：%02X\n", source_mac, status_value);
+                // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
+                Serial_Write((const uint8_t *)data, 1);
+            }
         }else {
             snprintf(slave2_data, sizeof(slave2_data), "--");
             printf("[UI-UPDATE] 从机 2 (%s) 无数据\n", source_mac);
         }
 
-    } else if (memcmp(received_mac, slave3_mac, 6) == 0) {
-        if (data != NULL && data_len == 1 && status_value > 0x0F) {
-            snprintf(slave3_data, sizeof(slave3_data), "%02X", status_value);
-            printf("[UI-UPDATE] 从机 3 (%s) 状态值：%02X\n", source_mac, status_value);
-            // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
-            Serial_Write((const uint8_t *)data, 1);
-        } else if (data != NULL && data_len == 1 && status_value <= 0x0F){
+    } else if (slave_id == 3) {
+        if (data != NULL && data_len == 1) {
             slave3_last_recv_time = xTaskGetTickCount();
+            if (status_value > 0x0F) {
+                snprintf(slave3_data, sizeof(slave3_data), "%02X", status_value);
+                printf("[UI-UPDATE] 从机 3 (%s) 状态值：%02X\n", source_mac, status_value);
+                // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
+                Serial_Write((const uint8_t *)data, 1);
+            }
         }else {
             snprintf(slave3_data, sizeof(slave3_data), "--");
             printf("[UI-UPDATE] 从机 3 (%s) 无数据\n", source_mac);
         }
 
-    } else if (memcmp(received_mac, slave4_mac, 6) == 0) {
-        if (data != NULL && data_len == 1 && status_value > 0x0F) {
-            snprintf(slave4_data, sizeof(slave4_data), "%02X", status_value);
-            printf("[UI-UPDATE] 从机 4 (%s) 状态值：%02X\n", source_mac, status_value);
-            // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
-            Serial_Write((const uint8_t *)data, 1);
-        } else if(data != NULL && data_len == 1 && status_value <= 0x0F){
+    } else if (slave_id == 4) {
+        if (data != NULL && data_len == 1) {
             slave4_last_recv_time = xTaskGetTickCount();
+            if (status_value > 0x0F) {
+                snprintf(slave4_data, sizeof(slave4_data), "%02X", status_value);
+                printf("[UI-UPDATE] 从机 4 (%s) 状态值：%02X\n", source_mac, status_value);
+                // 单字节且不在 0x00~0x0F 范围内，转发到 UART1
+                Serial_Write((const uint8_t *)data, 1);
+            }
         }else {
             snprintf(slave4_data, sizeof(slave4_data), "--");
             printf("[UI-UPDATE] 从机 4 (%s) 无数据\n", source_mac);
@@ -483,15 +420,5 @@ void update_udp_status_display(const char *source_mac, const char *data, size_t 
 // 更新UDP发送时间
 void update_udp_send_time(void)
 {
-    // 广播发送，更新所有从机的发送时间，并清零接收时间，等待新一轮回包
-    uint32_t current_time = xTaskGetTickCount();
-    slave1_last_send_time = current_time;
-    slave2_last_send_time = current_time;
-    slave3_last_send_time = current_time;
-    slave4_last_send_time = current_time;
-    // 清零接收时间，确保本轮发送后重新判断在线状态
-    slave1_last_recv_time = 0;
-    slave2_last_recv_time = 0;
-    slave3_last_recv_time = 0;
-    slave4_last_recv_time = 0;
+    // 在线状态改为基于最近一次收到的数据判断，发送时不再清空接收时间。
 }

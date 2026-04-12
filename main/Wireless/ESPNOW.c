@@ -1,5 +1,6 @@
 #include "ESPNOW.h"
 #include "Wireless.h"
+#include "Serial.h"
 
 static const char *TAG = "ESPNOW";
 
@@ -10,12 +11,61 @@ QueueHandle_t espnow_receive_queue = NULL;
 static TaskHandle_t espnow_task_handle = NULL;
 static SemaphoreHandle_t espnow_mutex = NULL;
 static uint8_t broadcast_mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static const uint8_t serial_forward_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
+#define SLAVE_ONLINE_TIMEOUT_MS 500U
 
 // 性能统计全局变量
 static espnow_stats_t espnow_stats = {0};
 
 // 从机控制状态全局变量
 static slave_control_t slave_control = {0};
+static uint8_t slave_macs[MAX_SLAVES][6] = {
+    {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0},
+    {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4},
+    {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08},
+    {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64},
+};
+
+static bool espnow_is_mac_online(const uint8_t *mac_addr, uint32_t timeout_ms)
+{
+    if (mac_addr == NULL) {
+        return false;
+    }
+
+    bool is_online = false;
+    uint32_t current_time_ms = (uint32_t)(esp_timer_get_time() / 1000);
+
+    if (xSemaphoreTake(espnow_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+        ESP_LOGW(TAG, "Failed to take mutex when checking peer online state");
+        return false;
+    }
+
+    for (int i = 0; i < MAX_PEERS; i++) {
+        if (!espnow_peers[i].enabled) {
+            continue;
+        }
+
+        if (memcmp(espnow_peers[i].mac_addr, mac_addr, 6) != 0) {
+            continue;
+        }
+
+        uint32_t elapsed_ms = current_time_ms - espnow_peers[i].last_seen_time;
+        is_online = (elapsed_ms <= timeout_ms);
+        break;
+    }
+
+    xSemaphoreGive(espnow_mutex);
+    return is_online;
+}
+
+bool espnow_are_slave1_and_slave2_online(void)
+{
+    const uint8_t *slave1_mac = espnow_get_slave_mac(1);
+    const uint8_t *slave2_mac = espnow_get_slave_mac(2);
+
+    return espnow_is_mac_online(slave1_mac, SLAVE_ONLINE_TIMEOUT_MS) &&
+           espnow_is_mac_online(slave2_mac, SLAVE_ONLINE_TIMEOUT_MS);
+}
 
 // 初始化ESP-NOW模块
 esp_err_t espnow_comm_init(void)
@@ -562,19 +612,9 @@ void espnow_recv_cb(const esp_now_recv_info_t *recv_info, const uint8_t *data, i
     if (data_len > 64) printf("...");
     printf("\n");
     
-    // 处理从机状态切换命令（来自 MAC: 60:55:F9:68:A7:80）
-    static const uint8_t controller_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
-    if (memcmp(recv_info->src_addr, controller_mac, 6) == 0) {
-        // 数据为 uint8_t 类型，值为 1~4 表示切换对应从机状态
-        if (data_len >= 1) {
-            uint8_t cmd = data[0];
-            if (cmd >= 1 && cmd <= 4) {
-                ESP_LOGI(TAG, "[CMD] 收到从机 %d 状态切换命令", cmd);
-                espnow_toggle_slave_status(cmd);
-            } else {
-                ESP_LOGW(TAG, "[CMD] 收到无效命令: %d (有效范围: 1-4)", cmd);
-            }
-        }
+    // 来自 MAC: 60:55:F9:68:A7:80 的数据只入队给接收任务串口转发，不再修改从机状态。
+    if (memcmp(recv_info->src_addr, serial_forward_mac, 6) == 0) {
+        ESP_LOGI(TAG, "[RX-FORWARD] 来自 %s 的数据将仅通过串口转发", mac_str);
     }
     
     // 创建数据包
@@ -637,6 +677,32 @@ void espnow_task(void *pvParameters)
             mac_to_str(received_packet.src_mac, src_mac, sizeof(src_mac));
             
             receive_count++;
+            if (memcmp(received_packet.src_mac, serial_forward_mac, 6) == 0) {
+                if (received_packet.data_len == 1 && received_packet.data[0] == 0xA4) {
+                    uint8_t reply = espnow_are_slave1_and_slave2_online() ? 0x01 : 0x00;
+                    ESP_LOGI(TAG, "[RX-REPLY#%lu] Received A4 from %s, slave1/2 online=%s, reply via ESPNOW=%02X",
+                             receive_count, src_mac, reply == 0x01 ? "true" : "false", reply);
+                    esp_err_t ret = espnow_send_data(&reply, 1, received_packet.src_mac);
+                    if (ret != ESP_OK) {
+                        ESP_LOGW(TAG, "[RX-REPLY] Failed to send A4 reply to %s: %s",
+                                 src_mac, esp_err_to_name(ret));
+                    } else {
+                        ESP_LOGI(TAG, "[RX-REPLY] Sent 1 byte reply %02X to %s via ESPNOW",
+                                 reply, src_mac);
+                    }
+                    continue;
+                }
+
+                ESP_LOGI(TAG, "[RX-FORWARD#%lu] Forwarding %d bytes from %s to serial",
+                         receive_count, (int)received_packet.data_len, src_mac);
+                if (Serial_Get_Status() == SERIAL_STATUS_INITIALIZED) {
+                    Serial_Write(received_packet.data, received_packet.data_len);
+                } else {
+                    ESP_LOGW(TAG, "[RX-FORWARD] Serial not initialized, dropping packet from %s", src_mac);
+                }
+                continue;
+            }
+
             ESP_LOGI(TAG, "[RX#%lu] Received %d bytes from %s (RSSI: %d)", 
                      receive_count, (int)received_packet.data_len, src_mac, received_packet.rssi);
             
@@ -813,6 +879,51 @@ uint8_t get_current_wifi_channel(void)
 }
 
 // ==================== 从机控制状态函数实现 ====================
+
+esp_err_t espnow_set_slave_mac(uint8_t slave_id, const uint8_t *mac_addr)
+{
+    if (slave_id < 1 || slave_id > MAX_SLAVES) {
+        ESP_LOGE(TAG, "无效的从机ID: %d (有效范围: 1-%d)", slave_id, MAX_SLAVES);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (mac_addr == NULL) {
+        ESP_LOGE(TAG, "从机 %d MAC地址为空", slave_id);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    memcpy(slave_macs[slave_id - 1], mac_addr, 6);
+    ESP_LOGI(TAG, "从机 %d MAC设置为: %02X:%02X:%02X:%02X:%02X:%02X",
+             slave_id,
+             mac_addr[0], mac_addr[1], mac_addr[2],
+             mac_addr[3], mac_addr[4], mac_addr[5]);
+    return ESP_OK;
+}
+
+const uint8_t *espnow_get_slave_mac(uint8_t slave_id)
+{
+    if (slave_id < 1 || slave_id > MAX_SLAVES) {
+        ESP_LOGE(TAG, "无效的从机ID: %d (有效范围: 1-%d)", slave_id, MAX_SLAVES);
+        return NULL;
+    }
+
+    return slave_macs[slave_id - 1];
+}
+
+uint8_t espnow_find_slave_id_by_mac(const uint8_t *mac_addr)
+{
+    if (mac_addr == NULL) {
+        return 0;
+    }
+
+    for (uint8_t i = 0; i < MAX_SLAVES; i++) {
+        if (memcmp(slave_macs[i], mac_addr, 6) == 0) {
+            return i + 1;
+        }
+    }
+
+    return 0;
+}
 
 // 初始化从机控制状态
 void espnow_init_slave_control(void)
