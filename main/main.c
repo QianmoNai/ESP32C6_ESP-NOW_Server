@@ -211,10 +211,11 @@ static void espnow_receive_task(void *pvParameters)
             const uint8_t target_mac[6] = {0x60, 0x55, 0xF9, 0x68, 0xA7, 0x80};
             if (memcmp(received_packet.src_mac, target_mac, 6) == 0) {
                 if (received_packet.data_len == 1 && received_packet.data[0] == 0xA4) {
-                    uint8_t reply = espnow_are_slave1_and_slave2_online() ? 0x01 : 0x00;
-                    esp_err_t ret = espnow_send_data(&reply, 1, received_packet.src_mac);
-                    printf("[RX-REPLY] Received A4 from %s, reply via ESPNOW=%02X, ret=%s\n",
-                           src_mac, reply, esp_err_to_name(ret));
+                    uint8_t reply[4] = {0};
+                    espnow_get_all_slave_online_states(reply, sizeof(reply));
+                    esp_err_t ret = espnow_send_data(reply, sizeof(reply), received_packet.src_mac);
+                    printf("[RX-REPLY] Received A4 from %s, reply via ESPNOW=%02X %02X %02X %02X, ret=%s\n",
+                           src_mac, reply[0], reply[1], reply[2], reply[3], esp_err_to_name(ret));
                 } else {
                     Serial_Write(received_packet.data, received_packet.data_len);
                 }

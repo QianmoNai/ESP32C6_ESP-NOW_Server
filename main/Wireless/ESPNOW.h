@@ -116,6 +116,8 @@ esp_err_t espnow_set_slave_mac(uint8_t slave_id, const uint8_t *mac_addr); // �
 const uint8_t *espnow_get_slave_mac(uint8_t slave_id);          // 获取指定从机MAC
 uint8_t espnow_find_slave_id_by_mac(const uint8_t *mac_addr);   // 根据MAC查找从机ID
 bool espnow_are_slave1_and_slave2_online(void);                 // 判断从机1和从机2是否都在线
+bool espnow_is_slave_online(uint8_t slave_id);                  // 判断指定从机是否在线
+void espnow_get_all_slave_online_states(uint8_t *states, size_t len); // 获取所有从机在线状态(0x00/0x01)
 
 // ESP-NOW回调函数
 void espnow_send_cb(const uint8_t *mac_addr, esp_now_send_status_t status);

@@ -60,11 +60,7 @@ static bool espnow_is_mac_online(const uint8_t *mac_addr, uint32_t timeout_ms)
 
 bool espnow_are_slave1_and_slave2_online(void)
 {
-    const uint8_t *slave1_mac = espnow_get_slave_mac(1);
-    const uint8_t *slave2_mac = espnow_get_slave_mac(2);
-
-    return espnow_is_mac_online(slave1_mac, SLAVE_ONLINE_TIMEOUT_MS) &&
-           espnow_is_mac_online(slave2_mac, SLAVE_ONLINE_TIMEOUT_MS);
+    return espnow_is_slave_online(1) && espnow_is_slave_online(2);
 }
 
 // 初始化ESP-NOW模块
@@ -679,16 +675,17 @@ void espnow_task(void *pvParameters)
             receive_count++;
             if (memcmp(received_packet.src_mac, serial_forward_mac, 6) == 0) {
                 if (received_packet.data_len == 1 && received_packet.data[0] == 0xA4) {
-                    uint8_t reply = espnow_are_slave1_and_slave2_online() ? 0x01 : 0x00;
-                    ESP_LOGI(TAG, "[RX-REPLY#%lu] Received A4 from %s, slave1/2 online=%s, reply via ESPNOW=%02X",
-                             receive_count, src_mac, reply == 0x01 ? "true" : "false", reply);
-                    esp_err_t ret = espnow_send_data(&reply, 1, received_packet.src_mac);
+                    uint8_t reply[4] = {0};
+                    espnow_get_all_slave_online_states(reply, sizeof(reply));
+                    ESP_LOGI(TAG, "[RX-REPLY#%lu] Received A4 from %s, reply via ESPNOW=%02X %02X %02X %02X",
+                             receive_count, src_mac, reply[0], reply[1], reply[2], reply[3]);
+                    esp_err_t ret = espnow_send_data(reply, sizeof(reply), received_packet.src_mac);
                     if (ret != ESP_OK) {
                         ESP_LOGW(TAG, "[RX-REPLY] Failed to send A4 reply to %s: %s",
                                  src_mac, esp_err_to_name(ret));
                     } else {
-                        ESP_LOGI(TAG, "[RX-REPLY] Sent 1 byte reply %02X to %s via ESPNOW",
-                                 reply, src_mac);
+                        ESP_LOGI(TAG, "[RX-REPLY] Sent 4 byte reply %02X %02X %02X %02X to %s via ESPNOW",
+                                 reply[0], reply[1], reply[2], reply[3], src_mac);
                     }
                     continue;
                 }
@@ -923,6 +920,24 @@ uint8_t espnow_find_slave_id_by_mac(const uint8_t *mac_addr)
     }
 
     return 0;
+}
+
+bool espnow_is_slave_online(uint8_t slave_id)
+{
+    const uint8_t *slave_mac = espnow_get_slave_mac(slave_id);
+    return espnow_is_mac_online(slave_mac, SLAVE_ONLINE_TIMEOUT_MS);
+}
+
+void espnow_get_all_slave_online_states(uint8_t *states, size_t len)
+{
+    if (states == NULL || len < MAX_SLAVES) {
+        ESP_LOGE(TAG, "在线状态输出缓冲区无效: states=%p, len=%d", states, (int)len);
+        return;
+    }
+
+    for (uint8_t i = 0; i < MAX_SLAVES; i++) {
+        states[i] = espnow_is_slave_online(i + 1) ? 0x01 : 0x00;
+    }
 }
 
 // 初始化从机控制状态
