@@ -1,45 +1,47 @@
-# ESP32-C6 LCD 1.47 测试工程
+**English** | [简体中文](README.zh-CN.md)
 
-基于 ESP-IDF 的 ESP32-C6 1.47 寸 LCD 演示工程，当前主要用于做一个带屏幕的人机界面主控，通过串口接收 4 位控制指令，再用 ESP-NOW 广播控制 4 个从机，同时在屏幕上显示主机状态和从机在线情况。
+# ESP32-C6 ESP-NOW host (1.47-inch LCD)
 
-## 项目定位
+ESP-IDF host firmware for the **ESP32-C6**. UART1 accepts a 4-digit control command, ESP-NOW broadcasts that state to four slaves, and a 1.47-inch ST7789 LCD shows host status and whether each slave is online.
 
-这个工程不是通用模板，而是一个偏比赛/联调场景的主机程序。当前默认运行链路如下：
+This page is the GitHub landing page. The same overview in Chinese is [README.zh-CN.md](README.zh-CN.md). A short index of the other notes is [docs/README.md](docs/README.md).
 
-1. 初始化 Wi-Fi STA 模式，但不连接路由器
-2. 固定在 ESP-NOW 信道 `1`
-3. 初始化 LCD、背光、LVGL 界面、RGB 灯和 UART1
-4. 上电后向 4 个从机广播一次当前状态
-5. 后续通过串口输入 4 位数字命令触发新的 ESP-NOW 广播
-6. 接收从机回包，在 LCD 上显示 D1-D4 的在线状态
+<p align="center">
+  <a href="#what-it-is">What it is</a> ·
+  <a href="#hardware">Hardware</a> ·
+  <a href="#build">Build and flash</a> ·
+  <a href="#uart">UART command</a> ·
+  <a href="#esp-now">ESP-NOW</a> ·
+  <a href="#screen">Screen</a> ·
+  <a href="#layout">Layout</a> ·
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+</p>
 
-## 当前实现的功能
+<a id="what-it-is"></a>
 
-- ST7789T 屏幕驱动，分辨率 `172x320`
-- LVGL 状态界面，显示：
-  - ESP-NOW 是否初始化成功
-  - 本机 MAC 地址
-  - 当前信道
-  - 4 个从机的在线/离线状态
-- WS2812 RGB 灯控制
-- UART1 指令输入，默认波特率 `115200`
-- ESP-NOW 广播发送与接收
-- 预留 UDP 模块代码
+## What it is
 
-## 需要先知道的实际状态
+This tree is a host program for a contest or bench setup, not a generic board template. The CMake project name is `ESP32-C6-LCD-1.47-Test`. The repository default branch is `test`.
 
-- 默认主链路是 `串口 + ESP-NOW + LCD UI`
-- `UDP.c` 已经实现，但 `app_main()` 里当前没有调用 `udp_comm_init()`，所以默认运行时不会启用 UDP 通信
-- 从机数量在当前逻辑里固定按 `4` 个处理
-- 代码中已经写死了 4 个示例从机 MAC 地址，联调前必须改成你自己的设备地址
+On boot the firmware does the following:
 
-## 硬件与引脚
+1. Start Wi-Fi in station mode and set the channel to `1`. It does not join an access point.
+2. Initialize ESP-NOW, one WS2812 on GPIO8, the LCD and backlight, LVGL, and UART1.
+3. Broadcast the current four-digit slave state once.
+4. Wait for another 4-digit UART command before broadcasting again.
+5. Show D1–D4 online state on the LCD from one-byte replies sent by the configured slave MAC addresses.
 
-### LCD 接口
+`main/Wireless/UDP.c` is compiled, and `app_main()` does not call `udp_comm_init()`, so a normal boot does not open a UDP socket. The four LVGL demos in `main/main.c` (`lv_demo_widgets` and the rest) are commented out. `Lvgl_Example1()` is the screen that runs. No touch controller is registered.
 
-来自 [`main/LCD_Driver/ST7789.h`](./main/LCD_Driver/ST7789.h)：
+<a id="hardware"></a>
 
-| 功能 | GPIO |
+## Hardware and pins
+
+### LCD
+
+From [`main/LCD_Driver/ST7789.h`](main/LCD_Driver/ST7789.h). The panel driver is ST7789T on SPI2, 172×320, with an X offset of 34. `LCD_Init()` mirrors the panel on the X axis and sets the backlight to 75. `app_main()` then calls `BK_Light(50)`, so the backlight level after startup is 50 on a 0–100 scale. Backlight PWM is LEDC at 5 kHz on GPIO22.
+
+| Function | GPIO |
 | --- | --- |
 | LCD SCLK | 7 |
 | LCD MOSI | 6 |
@@ -47,196 +49,217 @@
 | LCD CS | 14 |
 | LCD DC | 15 |
 | LCD RST | 21 |
-| 背光 | 22 |
+| Backlight | 22 |
 
-### 其他外设
+### Other pins
 
-| 功能 | GPIO | 说明 |
+| Function | GPIO | Source |
 | --- | --- | --- |
-| WS2812 数据口 | 8 | 来自 `main/RGB/RGB.h` |
-| UART1 TX | 18 | 来自 `main/Serial/Serial.h` |
-| UART1 RX | 19 | 来自 `main/Serial/Serial.h` |
+| WS2812 data | 8 | [`main/RGB/RGB.h`](main/RGB/RGB.h) (`BLINK_GPIO`) |
+| UART1 TX | 18 | [`main/Serial/Serial.h`](main/Serial/Serial.h) |
+| UART1 RX | 19 | [`main/Serial/Serial.h`](main/Serial/Serial.h) |
 
-## 软件环境
+The WS2812 path drives one LED through a color cycle (`RGB_Example`). It is not a link-status indicator. UART is 3.3 V TTL: cross TX and RX, and share ground with the other device.
 
-- ESP-IDF `v5.x`，建议优先使用支持 ESP32-C6 的稳定版本
-- CMake
-- Python 3
-- 已安装 ESP32-C6 工具链
+<a id="software"></a>
 
-工程中的 [`main/idf_component.yml`](./main/idf_component.yml) 声明了这些依赖：
+## Software
 
-- `lvgl/lvgl ~8.3.0`
-- `espressif/led_strip ^2.4.1`
+Declared in [`main/idf_component.yml`](main/idf_component.yml), with the versions recorded in [`dependencies.lock`](dependencies.lock):
 
-仓库里也已经包含了对应组件目录，便于直接构建。
+| Component | Declared | Locked in this tree |
+| --- | --- | --- |
+| ESP-IDF | `>=4.4` | 5.4.2 |
+| `lvgl/lvgl` | `~8.3.0` | 8.3.11 |
+| `espressif/led_strip` | `^2.4.1` | 2.5.5 |
 
-## 快速开始
+The target in the committed `sdkconfig` is `esp32c6`, the CPU frequency is 160 MHz, the flash size is 4 MB, and LVGL color depth is 16. [`sdkconfig.defaults`](sdkconfig.defaults) also requests octal PSRAM at 80 MHz. The committed `sdkconfig` does not enable PSRAM, so a build that reuses this `sdkconfig` does not turn PSRAM on. [`partitions.csv`](partitions.csv) is the custom table: `nvs` at `0x9000` (24 KB), `factory` at `0x10000` (2 MB), and a `flash_test` FAT partition (528 KB).
 
-### 1. 配置 ESP-IDF
+<a id="build"></a>
+
+## Build and flash
+
+Install ESP-IDF with ESP32-C6 support, then from the repository root:
 
 ```bash
+. $IDF_PATH/export.sh
 idf.py set-target esp32c6
-```
-
-如果你是第一次构建，建议再执行一次：
-
-```bash
-idf.py reconfigure
-```
-
-### 2. 编译
-
-```bash
 idf.py build
-```
-
-### 3. 烧录并查看日志
-
-```bash
-idf.py flash monitor
-```
-
-指定串口示例：
-
-```bash
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-## 启动后会发生什么
+`set-target` is the first-time target selection. This tree is already set to `esp32c6`. `idf.py reconfigure` refreshes the CMake project when the environment has changed. Replace `/dev/ttyUSB0` with the serial device the board enumerates.
 
-`app_main()` 的初始化顺序如下：
+<a id="boot"></a>
 
-1. `Wireless_Init()`
-2. `RGB_Init()` 和 `RGB_Example()`
-3. `LCD_Init()` 和 `BK_Light(50)`
-4. `LVGL_Init()` 与 `Lvgl_Example1()`
-5. `Serial_Init()`，并注册串口接收回调
-6. 配置 4 个从机 MAC 地址
-7. 创建 ESP-NOW 发送任务和接收任务
-8. 主循环持续调用 `lv_timer_handler()`
+## What happens after reset
 
-上电后，主机会立即广播一次当前状态；之后每次收到合法串口指令时再发送一次。
+`app_main()` in [`main/main.c`](main/main.c) runs in this order:
 
-## 串口控制协议
+1. `Wireless_Init()` — NVS, Wi-Fi STA, channel 1, `espnow_comm_init()`
+2. `RGB_Init()` and `RGB_Example()`
+3. `LCD_Init()` and `BK_Light(50)`
+4. `LVGL_Init()` and `Lvgl_Example1()`
+5. `Serial_Init()` and `Serial_Set_Rx_Callback()`
+6. `espnow_send_task` (priority 4, stack 4096) and `espnow_receive_task` (priority 3, stack 4096)
+7. A loop that calls `lv_timer_handler()` every 10 ms
 
-当前串口协议很简单，定义在 [`main/main.c`](./main/main.c)：
+`espnow_comm_init()` also starts `espnow_task` at priority 5. Slave control state starts at `0000`. The send task broadcasts that state once, then blocks on a task notification.
 
-- 输入必须是 `4` 位数字
-- 每一位分别代表 1 个从机的状态
-- 例如 `1234` 表示将 4 个从机状态分别设置为 `1 2 3 4`
-- 输入 `9999` 不修改状态，而是查询当前状态并通过串口回发
+<a id="uart"></a>
 
-### 示例
+## UART command
 
-```text
-0000    关闭/清零四个从机状态
-1234    依次设置四个从机状态
-9999    查询当前状态
-```
+The command parser is `serial_rx_callback()` in [`main/main.c`](main/main.c). UART1 is 115200 8N1, no hardware flow control. The RX task delivers each UART chunk to the callback. The callback keeps at most 15 bytes, ends the line at the first `\r` or `\n`, and accepts it only when what remains is exactly four digits. Bytes after that first line ending are not parsed as a second command. A command split across two UART events is ignored, and so is any other input. The echo and help replies in that function are commented out.
 
-非 4 位数字的串口输入当前不会参与控制逻辑。
+| Input | Effect |
+| --- | --- |
+| `0000` | Store `0 0 0 0`, then broadcast once |
+| `1234` | Store those four digits (`0`–`9` each), then broadcast once |
+| `9999` | Leave the four digits unchanged, write them back on UART as four characters plus `\r\n`, then broadcast once |
 
-## ESP-NOW 通信说明
+A command-triggered broadcast is tried up to three times, with 100 ms between failed attempts. The boot broadcast is a single attempt. The module API, separate from this command parser, is documented in [SERIAL_README.en.md](main/SERIAL_README.en.md).
 
-### 默认信道
+<a id="esp-now"></a>
 
-- 固定信道：`1`
-- 代码位置：[`main/Wireless/Wireless.h`](./main/Wireless/Wireless.h)
+## ESP-NOW
 
-如果你的从机工作在其他信道，需要同步修改主机和从机配置。
+### Channel and peers
 
-### 广播内容
+The channel is `ESPNOW_DEFAULT_CHANNEL` (`1`) in [`main/Wireless/Wireless.h`](main/Wireless/Wireless.h). Slaves have to use that same channel. Peers are added with encryption off, on the current Wi-Fi channel. The broadcast address `FF:FF:FF:FF:FF:FF` is added at init. Other addresses are added when a packet arrives from them. The maximum payload length in this module is 250 bytes.
 
-发送任务会广播类似下面的字符串：
+### Broadcast payload
+
+The send task broadcasts an ASCII string:
 
 ```text
 MSG#1234@5678ms
 ```
 
-其中：
+`1234` is the four stored digits. `5678` is milliseconds from `esp_timer_get_time() / 1000` (time since the esp_timer epoch, which starts at boot). The digits are the control state. They are not the on-screen online flags.
 
-- `1234` 是 4 个从机的当前控制状态
-- `5678ms` 是启动后的毫秒时间戳
+### Slave MAC addresses
 
-### 从机 MAC 配置
+The four addresses are the `slave_macs` array in [`main/Wireless/ESPNOW.c`](main/Wireless/ESPNOW.c). `app_main()` does not call `espnow_set_slave_mac()`. Replace the array, or call `espnow_set_slave_mac(slave_id, mac)` with `slave_id` from 1 to 4, before you rely on them.
 
-当前在 [`main/main.c`](./main/main.c) 中写了 4 个示例地址：
+| Screen label | ID | MAC in the tree |
+| --- | --- | --- |
+| D1 | 1 | `58:E6:C5:C1:4B:E0` |
+| D2 | 2 | `58:E6:C5:C1:4F:C4` |
+| D3 | 3 | `58:E6:C5:C1:4E:08` |
+| D4 | 4 | `58:E6:C5:C1:52:64` |
 
-```c
-uint8_t example_slave1[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4B, 0xE0};
-uint8_t example_slave2[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4F, 0xC4};
-uint8_t example_slave3[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x4E, 0x08};
-uint8_t example_slave4[6] = {0x58, 0xE6, 0xC5, 0xC1, 0x52, 0x64};
-```
+### Reply from `60:55:F9:68:A7:80`
 
-联调前请务必替换成你实际从机的 MAC 地址。
+This address is not one of the four slaves. It is `serial_forward_mac` in `ESPNOW.c`, and the same bytes are repeated in `main.c`.
 
-## 屏幕显示逻辑
+| Payload from that MAC | What the firmware does |
+| --- | --- |
+| One byte `0xA4` | Unicast four bytes back to that MAC. Byte *n* is `0x01` when slave *n* is online by the peer-table rule below, and `0x00` otherwise. The `0xA4` byte is not written to UART. |
+| Any other payload | `Serial_Write` of that payload on UART1 |
 
-当前 LVGL 界面主要显示两类信息：
+The peer-table rule is `espnow_is_slave_online()`: the slave MAC is an enabled peer and `last_seen_time` is within `SLAVE_ONLINE_TIMEOUT_MS` (500 ms).
 
-- 主机侧：
-  - ESP-NOW 初始化状态
-  - 本机 MAC
-  - 当前信道
-- 从机侧：
-  - D1-D4 最近状态值
-  - 在线 / 离线判断结果
+### Two readers on one queue
 
-在线判定逻辑使用一个较短超时窗口：
+`espnow_task` (priority 5) and `espnow_receive_task` (priority 3) both call `xQueueReceive` on `espnow_receive_queue`. Each packet is taken by one of them. Both tasks implement the `60:55:F9:68:A7:80` reply and UART forward. Only `espnow_receive_task` calls `update_udp_status_display()`, which is what moves D1–D4.
 
-- 主机每次发送后记录发送时间
-- 如果对应从机在 `500ms` 内回包，则标记为在线
-- 否则显示为离线
+<a id="screen"></a>
 
-## 目录结构
+## Screen
+
+`Lvgl_Example1()` builds two groups of labels.
+
+Host, refreshed every 2 seconds from `espnow_get_status()`:
+
+| ESP-NOW status | Label |
+| --- | --- |
+| `ESPNOW_STATUS_INITIALIZED` | `ESP-NOW Ready`, then `MAC:` with the local address and `Channel:` with `get_current_wifi_channel()` |
+| `ESPNOW_STATUS_INITIALIZING` | `Initializing` |
+| uninitialized or error | `Error` |
+
+Slaves, refreshed every 100 ms:
+
+- The lines are `D1` through `D4`.
+- A line is green and ends in `on` when that slave’s configured MAC has delivered a **one-byte** packet to `update_udp_status_display()` within the last 500 ms.
+- Otherwise the line is red and ends in `off`.
+- The text before `on` / `off` stays `--` until a one-byte payload **greater than `0x0F`** arrives. That byte is shown as two hex digits, and the same byte is written to UART1.
+- A one-byte payload in `0x00`–`0x0F` refreshes the 500 ms online window and leaves the hex text unchanged. It is not written to UART.
+- A packet whose length is not 1 sets that line’s text back to `--` and does not refresh the online window.
+
+`update_udp_send_time()` is empty. Sending a broadcast does not clear or restart the on-screen window.
+
+<a id="layout"></a>
+
+## Repository layout
 
 ```text
 .
-├── README.md
+├── README.md                 English overview (GitHub landing page)
+├── README.zh-CN.md           Chinese overview
+├── docs/README.md            Short bilingual index
+├── PROJECT-README.md         Older Chinese outline
 ├── CMakeLists.txt
+├── sdkconfig
 ├── sdkconfig.defaults
 ├── partitions.csv
+├── dependencies.lock
 ├── components
 │   ├── espressif__led_strip
 │   └── lvgl__lvgl
 └── main
     ├── main.c
-    ├── LCD_Driver
-    ├── LVGL_Driver
-    ├── LVGL_UI
-    ├── RGB
-    ├── Serial
-    └── Wireless
+    ├── SERIAL_README.md      UART module, Chinese
+    ├── SERIAL_README.en.md   UART module, English
+    ├── LCD_Driver            ST7789T and backlight
+    ├── LVGL_Driver           LVGL flush and tick
+    ├── LVGL_UI               Status screen
+    ├── RGB                   WS2812
+    ├── Serial                UART1
+    └── Wireless              Wi-Fi, ESP-NOW, unused UDP
 ```
 
-各目录职责：
+<a id="limits"></a>
 
-- `main/LCD_Driver`：LCD 与背光驱动
-- `main/LVGL_Driver`：LVGL 刷新与显示适配
-- `main/LVGL_UI`：当前状态展示界面
-- `main/RGB`：WS2812 控制
-- `main/Serial`：UART1 收发
-- `main/Wireless`：ESP-NOW、Wi-Fi、UDP
+## Limits
 
-## 已知限制
+- Slave count, MAC addresses, and the channel are compile-time data. Nothing in the running UI edits them.
+- UDP is linked in and left unstarted.
+- D1–D4 move only for packets that `espnow_receive_task` wins from the shared queue. The higher-priority `espnow_task` can take the packet first.
+- The on-screen 500 ms window and the `0xA4` peer-table window are two separate checks. A slave can disagree between the LCD and the four-byte reply.
+- A late or lost reply drops the LCD line to `off` until the next one-byte packet.
+- The four command digits are the broadcast payload. The screen does not print those digits.
+- The tree is a bench host. It is not packaged as a production image.
 
-- 从机数量、MAC 地址和默认信道都仍然是代码内配置，不支持运行时修改
-- UDP 模块虽然存在，但默认未接入主流程
-- [`main/SERIAL_README.md`](./main/SERIAL_README.md) 中的部分引脚描述与当前代码实现不一致，实际应以 `main/Serial/Serial.h` 为准
-- 在线状态判断目前依赖从机及时回包，网络抖动时可能出现短暂误判
-- 项目更偏联调与演示用途，不适合作为未经整理的量产版本
+<a id="next"></a>
 
-## 建议的下一步
+## Possible follow-ups
 
-如果你准备继续把这个工程做成可复用项目，优先建议补这几项：
+These are not implemented:
 
-1. 把从机 MAC、信道、串口参数改成 `menuconfig` 可配置项
-2. 给 README 增加接线照片或 UI 截图
-3. 把 UDP 模块接入主流程，或者明确移除未使用代码
-4. 增加主机 / 从机协议说明，统一状态字定义
+1. Move the slave MACs, channel, and UART settings into `menuconfig`.
+2. Add wiring photos or a photo of the status screen.
+3. Call `udp_comm_init()` from the boot path, or stop compiling the unused UDP module.
+4. Document the slave firmware beside this host. This repository contains the host only.
 
-## 联系方式
+<a id="license"></a>
 
-- QQ：`2275012286`
+## Licenses
+
+The repository root has no `LICENSE` file. These files keep their own terms:
+
+- [`components/espressif__led_strip/LICENSE`](components/espressif__led_strip/LICENSE) — Apache License 2.0, for that component
+- [`components/lvgl__lvgl/LICENCE.txt`](components/lvgl__lvgl/LICENCE.txt) — MIT licence, Copyright (c) 2021 LVGL Kft, for LVGL
+- [`main/main.c`](main/main.c) begins with an Espressif SPDX header, `SPDX-License-Identifier: CC0-1.0`
+
+## Contact
+
+- QQ: `2275012286`
+
+---
+
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="docs/README.md">Doc index</a> ·
+  <a href="main/SERIAL_README.en.md">UART module</a>
+</p>

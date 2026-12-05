@@ -1,3 +1,9 @@
+> **Current overview / 当前说明：** [English](README.md) · [简体中文](README.zh-CN.md) · [Index / 索引](docs/README.md)
+>
+> This file is an older Chinese outline. Pins, the UART command, ESP-NOW, and the boot path are in the root README. In the firmware that ships on `test`, `app_main()` does not call `udp_comm_init()`, no touch controller is registered, and the LVGL demos in `main.c` stay commented out. The repository root has no `LICENSE` file; the license sentence later in this outline is not a license file.
+>
+> 本文件是较早的中文提纲。引脚、串口指令、ESP-NOW 和启动路径以根目录 README 为准。`test` 分支上的固件里，`app_main()` 不会调用 `udp_comm_init()`，没有注册触摸控制器，`main.c` 中的 LVGL 演示保持注释。仓库根目录没有 `LICENSE` 文件；后文的许可句子并不是许可证文件。
+
 # ESP32-C6-LCD-1.47-Demo 项目说明
 
 ## 项目概述
