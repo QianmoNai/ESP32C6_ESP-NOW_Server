@@ -1,223 +1,68 @@
-# 串口通信模块使用说明
+[English](SERIAL_README.en.md) | **简体中文**
 
-## 概述
-本模块实现了 ESP32-C6 的 UART 串口通信功能，支持数据的发送和接收。
+# 串口模块
 
-## 硬件连接
-```
-ESP32-C6          外部设备
-┌─────────┐      ┌─────────┐
-│ GPIO4   │──────│ RX      │  (TX)
-│ GPIO5   │──────│ TX      │  (RX)
-│ GND     │──────│ GND     │
-└─────────┘      └─────────┘
-```
+本页说明 [`Serial.h`](Serial/Serial.h) 和 [`Serial.c`](Serial/Serial.c) 里的 UART 驱动。叠在它上面的 4 位主机指令见[项目总览](../README.zh-CN.md#uart)。
 
-**注意**：
-- TX 接 RX，RX 接 TX（交叉连接）
-- ESP32-C6 使用 3.3V 电平，确保外部设备兼容
-- 共地是必须的
+## 接线
 
-## 配置参数
-在 `Serial.h` 中可以修改以下配置：
+`Serial_Init()` 使用 UART1：
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `SERIAL_UART_NUM` | `UART_NUM_1` | 使用的 UART 端口号 |
-| `SERIAL_TX_PIN` | `GPIO_NUM_4` | TX 引脚 |
-| `SERIAL_RX_PIN` | `GPIO_NUM_5` | RX 引脚 |
-| `SERIAL_BAUD_RATE` | `115200` | 波特率 |
-| `SERIAL_RX_BUF_SIZE` | `256` | 接收缓冲区大小 |
-| `SERIAL_TX_BUF_SIZE` | `256` | 发送缓冲区大小 |
+| 信号 | GPIO |
+| --- | --- |
+| TX | 18 |
+| RX | 19 |
+| GND | 与对端共地 |
 
-## API 接口
+交叉连接：本机 TX 接对端 RX，本机 RX 接对端 TX。电平为 3.3 V。
 
-### 1. 初始化
-```c
-esp_err_t serial_comm_init(void);
-```
-初始化串口通信，包括驱动安装、参数配置和 GPIO 设置。
+## 默认参数
 
-**返回值**：
-- `ESP_OK`: 成功
-- 其他：失败原因
+来自 `Serial.h`，以及 `Serial_Init()` 填入的配置：
 
-### 2. 发送字符串
-```c
-int serial_send_string(const char *str);
-```
-发送以 null 结尾的字符串。
+| 项目 | 值 |
+| --- | --- |
+| 端口 | `UART_NUM_1` |
+| TX / RX | GPIO 18 / GPIO 19 |
+| 波特率 | 115200 |
+| 格式 | 8 数据位，无校验，1 停止位 |
+| 流控 | 关闭 |
+| 事件队列 | `SERIAL_QUEUE_SIZE`（20） |
+| 驱动 RX / TX 缓冲区 | `SERIAL_BUF_SIZE * 2`（各 2048 字节） |
+| 接收任务的分段缓冲 | `SERIAL_RD_BUF_SIZE`（1024 字节） |
+| 接收任务 | 名称 `serial_rx`，栈 4096，优先级 5 |
 
-**参数**：
-- `str`: 要发送的字符串
+`Serial_Init_Custom()` 接受 `serial_config_t`，其中包含端口、引脚、波特率、数据位、校验、停止位和流控。状态已经是 `SERIAL_STATUS_INITIALIZED` 时再次初始化会返回 `ESP_OK`，并保留现有驱动。
 
-**返回值**：实际发送的字节数，失败返回 -1
+## 接收任务实际做什么
 
-### 3. 发送数据
-```c
-int serial_send_data(const uint8_t *data, size_t len);
-```
-发送二进制数据。
+`serial_rx_task` 等待 UART 事件队列。遇到 `UART_DATA` 时读出这一段数据；若已注册回调，就用该指针和长度调用回调。随后打印长度和十六进制转储。它不回显字节，也不按周期打印计数。
 
-**参数**：
-- `data`: 数据缓冲区指针
-- `len`: 数据长度
+硬件 FIFO 溢出和环形缓冲满时，会清空端口并复位事件队列。Break、校验错误和帧错误会写日志。
 
-**返回值**：实际发送的字节数，失败返回 -1
+`app_main()` 注册的是 `main.c` 里的 `serial_rx_callback`，也就是 4 位指令解析。`Serial_Read` 和 `Serial_Read_Line` 从同一个驱动取字节。回调已安装时，这两次读取会和接收任务争用同一批数据。
 
-### 4. 读取数据（非阻塞）
-```c
-int serial_read_data(uint8_t *buffer, size_t max_len);
-```
-立即读取缓冲区中可用的数据，不等待。
+## API
 
-**参数**：
-- `buffer`: 接收缓冲区
-- `max_len`: 最大读取长度
+| 函数 | 行为 |
+| --- | --- |
+| `Serial_Init()` | 按上表安装 UART1。返回 `esp_err_t`。 |
+| `Serial_Init_Custom(serial_config_t *)` | 用调用者提供的配置走同一路径。`NULL` 返回 `ESP_ERR_INVALID_ARG`。 |
+| `Serial_Deinit()` | 删除接收任务和驱动。端口已经关闭时返回 `ESP_OK`。 |
+| `Serial_Write(data, len)` | `uart_write_bytes`，然后最多等待 100 ms 直到发送完成。返回字节数；端口未就绪、指针为 `NULL`、`len` 为 0 或写入失败时返回 `-1`。 |
+| `Serial_Write_String(str)` | 对 `strlen(str)` 调用 `Serial_Write`。`NULL` 返回 `-1`。 |
+| `Serial_Printf(format, ...)` | 格式化到 512 字节的栈缓冲，再调用 `Serial_Write_String`。端口未就绪、`format` 为 `NULL`，或格式化结果放不下时返回 `-1`。 |
+| `Serial_Read(data, max_len, timeout_ms)` | `uart_read_bytes`。返回驱动结果：字节数、超时且没有读到数据时为 `0`，错误时为负值。端口未就绪或参数为空时返回 `-1`。 |
+| `Serial_Read_Line(buf, max_len, timeout_ms)` | 读到 CR 或 LF，或直到 `timeout_ms`。每读一个字节最多等 100 ms，因此返回时间可能略晚于 `timeout_ms`。只保存字符，丢掉换行符，返回保存的字符数。超时且缓冲为空时返回 `0`。行写到一半超时则返回已经收集的字符。端口未就绪或参数为空时返回 `-1`。 |
+| `Serial_Set_Rx_Callback(fn)` | 保存回调。类型为 `void (*)(const uint8_t *data, size_t len)`。 |
+| `Serial_Get_Status()` | `SERIAL_STATUS_UNINITIALIZED`、`SERIAL_STATUS_INITIALIZED` 或 `SERIAL_STATUS_ERROR`。 |
+| `Serial_Available()` | `uart_get_buffered_data_len` 得到的当前缓冲字节数。端口未就绪时返回 `0`。 |
+| `Serial_Flush()` | `uart_flush`。端口未就绪时返回 `ESP_ERR_INVALID_STATE`。 |
+| `Serial_Set_Baud_Rate(baud_rate)` | `uart_set_baudrate`。端口未就绪时返回 `ESP_ERR_INVALID_STATE`。 |
 
-**返回值**：实际读取的字节数，无数据返回 0，失败返回 -1
+## 联调时可以核对的点
 
-### 5. 读取一行（带超时）
-```c
-int serial_read_line(char *buffer, size_t max_len, uint32_t timeout_ms);
-```
-读取以 `\n` 结尾的一行数据，支持超时控制。
-
-**参数**：
-- `buffer`: 接收缓冲区
-- `max_len`: 最大读取长度
-- `timeout_ms`: 超时时间（毫秒）
-
-**返回值**：
-- `>0`: 实际读取的字节数
-- `0`: 读取到部分数据但超时
-- `-1`: 完全超时，未读取到数据
-
-## 使用示例
-
-### 基本使用
-```c
-#include "Serial.h"
-
-void app_main(void)
-{
-    // 初始化串口
-    esp_err_t ret = serial_comm_init();
-    if (ret != ESP_OK) {
-        printf("串口初始化失败：%s\n", esp_err_to_name(ret));
-        return;
-    }
-    
-    // 发送欢迎信息
-    serial_send_string("系统启动成功！\n");
-    
-    while (1) {
-        // 方式 1: 读取一行数据
-        char line[256];
-        int len = serial_read_line(line, sizeof(line), 100);
-        if (len > 0) {
-            printf("收到：%s\n", line);
-            
-            // 处理命令
-            if (strcmp(line, "LED_ON") == 0) {
-                // 打开 LED
-                serial_send_string("LED 已打开\n");
-            }
-        }
-        
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
-```
-
-### 发送定时数据
-```c
-static void send_periodic_task(void *pvParameters)
-{
-    char buffer[64];
-    uint32_t counter = 0;
-    
-    while (1) {
-        snprintf(buffer, sizeof(buffer), 
-                 "[SENSOR] Counter: %lu\n", counter++);
-        serial_send_string(buffer);
-        vTaskDelay(pdMS_TO_TICKS(1000));  // 每秒发送一次
-    }
-}
-```
-
-### 解析命令
-```c
-static void command_processor_task(void *pvParameters)
-{
-    char command[256];
-    
-    while (1) {
-        int len = serial_read_line(command, sizeof(command), 1000);
-        if (len > 0) {
-            // 解析并执行命令
-            if (strncmp(command, "SET:", 4) == 0) {
-                // 处理 SET 命令
-                int value = atoi(&command[4]);
-                printf("设置值为：%d\n", value);
-            } else if (strcmp(command, "STATUS") == 0) {
-                // 处理 STATUS 命令
-                serial_send_string("系统运行正常\n");
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
-}
-```
-
-## 串口接收任务
-系统自动创建了一个串口接收任务，具有以下特性：
-
-1. **行缓冲模式**：自动识别以 `\n` 结尾的完整数据包
-2. **Echo 回显**：接收到的数据会自动回发，便于调试
-3. **统计信息**：每 10 秒输出一次接收统计
-4. **独立任务**：优先级为 3，栈空间 4096 字节
-
-## 注意事项
-
-1. **引脚冲突**：确保 TX/RX 引脚未被其他外设占用
-2. **缓冲区大小**：TX 和 RX 缓冲区均不能为 0，否则会导致功能异常
-3. **波特率匹配**：通信双方必须使用相同的波特率
-4. **电平匹配**：ESP32-C6 使用 3.3V 逻辑电平
-5. **共地连接**：必须确保两个设备共地
-
-## 调试技巧
-
-1. **查看日志**：所有串口操作都会通过 ESP_LOG 输出
-2. **Echo 测试**：发送数据会自动回显，验证连接是否正常
-3. **统计监控**：定期查看接收统计，了解数据流量
-4. **逻辑分析仪**：如需深入调试，可使用逻辑分析仪捕获波形
-
-## 常见问题
-
-### Q: 无法接收到数据？
-A: 检查以下几点：
-- TX/RX 是否交叉连接
-- 波特率是否一致
-- 是否共地
-- 引脚配置是否正确
-
-### Q: 发送的数据乱码？
-A: 可能原因：
-- 波特率不匹配
-- 电平不兼容（如连接 5V 设备）
-- 接地不良
-
-### Q: 只能发不能收？
-A: 检查：
-- RX 引脚配置是否正确
-- 外部设备的 TX 是否正常工作
-- `uart_driver_install` 的 RX 缓冲区是否分配
-
-## 扩展功能
-
-如需更多功能，可以在 `Serial.c` 中添加：
-- 中断驱动接收
-- DMA 传输支持
-- 硬件流控制（RTS/CTS）
-- 自定义协议解析
+- TX 与 RX 已交叉，两端波特率相同，两端共地，对端电平兼容 3.3 V。
+- GPIO18 和 GPIO19 才是 `Serial.h` 里的引脚。本工程的 LCD 使用 GPIO5、GPIO6 和 GPIO7，它们不是 UART 引脚。
+- 4 位指令需要落在同一次回调里。`1234` 被拆成 `12` 和 `34` 时，主机解析会忽略。
+- `Serial_Printf` 的回复，包括 `9999` 查询，从 UART1 TX 输出。`idf.py monitor` 看到的 USB 日志是另一个口。
